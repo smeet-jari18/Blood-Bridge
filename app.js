@@ -1,0 +1,455 @@
+const app = document.getElementById('app');
+const modalRoot = document.getElementById('modalRoot');
+const toastRoot = document.getElementById('toastRoot');
+
+const I = (name, cls = '') => `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+const logo = (white = false) => `<a class="logo ${white ? 'logo--white' : ''}" href="#/home" aria-label="BloodBridge home"><span class="logo-mark">${I('drop')}</span><span>BloodBridge</span></a>`;
+
+const requests = [
+  { id: 'REQ-2408', hospital: 'City General Hospital', distance: '2.4 miles away', priority: 'Critical', badge: 'red', type: 'O−', units: 4, left: '2h', reason: 'Trauma Surgery' },
+  { id: 'REQ-2409', hospital: 'Mercy Medical Center', distance: '5.1 miles away', priority: 'High', badge: 'amber', type: 'A+', units: 2, left: '6h', reason: 'Emergency Surgery' },
+  { id: 'REQ-2410', hospital: 'St. Jude Clinic', distance: '8.3 miles away', priority: 'Standard', badge: 'green', type: 'B−', units: 1, left: '24h+', reason: 'Inventory Refill' },
+  { id: 'REQ-2411', hospital: 'Metro Health Institute', distance: '10.7 miles away', priority: 'Critical', badge: 'red', type: 'AB−', units: 3, left: '1h', reason: 'ICU Patient' },
+  { id: 'REQ-2412', hospital: 'Valley Community Hospital', distance: '12.1 miles away', priority: 'High', badge: 'amber', type: 'O+', units: 5, left: '8h', reason: 'Scheduled Procedure' },
+  { id: 'REQ-2413', hospital: 'Northside Medical Center', distance: '14.5 miles away', priority: 'Standard', badge: 'green', type: 'A−', units: 2, left: '24h+', reason: 'General Reserve' }
+];
+
+const inventory = [
+  { type: 'O−', units: 45, location: 'Central Blood Bank', status: 'Critical Low', badge: 'red', percent: 18 },
+  { type: 'A+', units: 1204, location: 'North Wing Regional', status: 'Optimal', badge: 'green', percent: 82 },
+  { type: 'B−', units: 120, location: 'South Clinic', status: '12 Expiring (48h)', badge: 'amber', percent: 52 },
+  { type: 'O+', units: 860, location: 'Central Blood Bank', status: 'Adequate', badge: 'green', percent: 71 },
+  { type: 'AB−', units: 24, location: 'Mercy General', status: 'Critical Low', badge: 'red', percent: 12 },
+  { type: 'A−', units: 437, location: 'Westside Center', status: 'Stable', badge: 'green', percent: 64 },
+  { type: 'B+', units: 985, location: 'Metro Blood Center', status: 'Optimal', badge: 'green', percent: 87 },
+  { type: 'AB+', units: 610, location: 'North Wing Regional', status: 'Adequate', badge: 'green', percent: 69 }
+];
+
+const centers = [
+  { name: 'Mercy General Hospital', address: '1240 Healthway Blvd', distance: '0.8 mi', types: ['O−','A−'], time: 'Today, 2:30 PM', active: true },
+  { name: 'Central Metro Blood Center', address: '85 Hope Street', distance: '1.7 mi', types: ['O+','B−'], time: 'Today, 3:15 PM' },
+  { name: 'St. Jude Medical Center', address: '221 Central Avenue', distance: '2.6 mi', types: ['AB−','O−'], time: 'Tomorrow, 9:00 AM' },
+  { name: 'Westside Donation Clinic', address: '765 Ridge Road', distance: '4.2 mi', types: ['A+','B+'], time: 'Today, 5:00 PM' }
+];
+
+const users = [
+  { initials:'JD', name:'John Doe', id:'DON-84729', type:'O+', role:'Donor', status:'Verified', badge:'green', active:'Today, 09:41 AM' },
+  { initials:'AS', name:'Alice Smith', id:'DON-84730', type:'A−', role:'Donor', status:'Pending', badge:'amber', active:'Yesterday, 2:22 PM' },
+  { initials:'MG', name:'Mercy General', id:'HOSP-8921', type:'Facility', role:'Hospital', status:'Verified', badge:'green', active:'Today, 08:19 AM' },
+  { initials:'MC', name:'Michael Chen', id:'DON-84745', type:'B+', role:'Donor', status:'Verified', badge:'green', active:'Aug 20, 2026' },
+  { initials:'SJ', name:'Sarah Jenkins', id:'DON-84902', type:'O−', role:'Donor', status:'Pending', badge:'amber', active:'Aug 20, 2026' }
+];
+
+function getRoute() {
+  const raw = location.hash.replace(/^#/, '') || '/home';
+  const [path, query = ''] = raw.split('?');
+  return { path: path || '/home', query: new URLSearchParams(query) };
+}
+
+function navigate(path) {
+  location.hash = path.startsWith('/') ? path : `/${path}`;
+}
+
+function toast(title, message, type = 'success') {
+  const el = document.createElement('div');
+  el.className = `toast ${type === 'error' ? 'error' : ''}`;
+  el.innerHTML = `${I(type === 'error' ? 'alert' : 'check-circle')}<div><strong>${title}</strong><p>${message}</p></div>`;
+  toastRoot.appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transform = 'translateY(-6px)'; }, 3500);
+  setTimeout(() => el.remove(), 3800);
+}
+
+function openModal(content, footer = '') {
+  modalRoot.innerHTML = `<div class="modal-backdrop" data-close-modal><div class="modal" role="dialog" aria-modal="true" onclick="event.stopPropagation()">${content}${footer ? `<div class="modal-foot">${footer}</div>` : ''}</div></div>`;
+  document.body.style.overflow = 'hidden';
+}
+
+function closeModal() {
+  modalRoot.innerHTML = '';
+  document.body.style.overflow = '';
+}
+
+function mapMarkup(full = false) {
+  return `<div class="map-canvas">
+    <div class="map-grid"></div>
+    <svg viewBox="0 0 900 430" preserveAspectRatio="none" aria-hidden="true">
+      <path class="map-water" d="M690-20c-60 80-42 144 34 184s101 118 54 287h160V-20Z"/>
+      <path class="map-road" d="M-20 332C150 278 198 358 350 251S600 90 920 82"/>
+      <path class="map-road" d="M81-30c61 110 110 151 209 207s171 141 201 280"/>
+      <path class="map-road" d="M-10 94c178 28 283 14 420-36s242-21 334 96"/>
+      <path class="map-road-minor" d="M-20 225c137-26 265-5 386 63s280 54 416-15M212-20c-14 137-6 246 72 460M582-20c-82 125-66 239 22 460M-10 391c248-50 455-43 660 28"/>
+    </svg>
+    <span class="map-pin primary" style="left:48%;top:43%">${I('hospital')}</span>
+    <span class="map-pin green" style="left:26%;top:66%">${I('drop')}</span>
+    <span class="map-pin" style="left:69%;top:30%">${I('hospital')}</span>
+    <span class="map-pin green" style="left:73%;top:68%">${I('drop')}</span>
+    <span class="map-pin" style="left:38%;top:24%">${I('hospital')}</span>
+    ${full ? `<span class="map-pin green" style="left:18%;top:31%">${I('drop')}</span><span class="map-pin" style="left:58%;top:79%">${I('hospital')}</span>` : ''}
+    <div class="map-legend"><span><i></i> Hospitals</span><span><i class="green"></i> Blood centers</span></div>
+  </div>`;
+}
+
+function publicNav() {
+  return `<nav class="public-nav">
+    <div class="public-nav__inner">
+      ${logo()}
+      <div class="public-links" id="publicLinks">
+        <a href="#/home" data-scroll="how">How it works</a><a href="#/home" data-scroll="network">Our network</a><a href="#/home" data-scroll="impact">Impact</a><a href="#/home" data-scroll="about">About us</a>
+      </div>
+      <div class="public-actions">
+        <a href="#/login" class="btn btn-secondary btn-sm">Sign in</a>
+        <a href="#/register" class="btn btn-primary btn-sm">Join BloodBridge ${I('arrow','icon-sm')}</a>
+        <button class="btn-icon mobile-menu-btn" data-mobile-menu aria-label="Open menu">${I('menu')}</button>
+      </div>
+    </div>
+  </nav>`;
+}
+
+function homePage() {
+  return `<div class="public-page">
+    ${publicNav()}
+    <main>
+      <section class="hero" id="about">
+        <div class="hero-copy">
+          <span class="eyebrow">Every second matters</span>
+          <h1>Connecting blood to those who <span>need it most.</span></h1>
+          <p>BloodBridge intelligently connects hospitals, blood banks, and verified donors in real time—making life-saving blood available when every minute counts.</p>
+          <div class="hero-actions">
+            <a href="#/register" class="btn btn-primary btn-lg">Become a donor ${I('arrow')}</a>
+            <a href="#/login?role=hospital" class="btn btn-secondary btn-lg">Hospital access</a>
+          </div>
+          <div class="hero-trust"><span>${I('shield','icon-sm')} Secure & confidential</span><span>${I('check-circle','icon-sm')} Verified network</span><span>${I('clock','icon-sm')} 24/7 response</span></div>
+        </div>
+        <div class="hero-visual" aria-label="Live emergency matching preview">
+          <div class="hero-pulse"><svg viewBox="0 0 800 140" preserveAspectRatio="none"><path d="M0 78h135l24-38 34 81 42-61 28 18h103l18-32 47 67 34-35h335" fill="none" stroke="#fff" stroke-width="3"/></svg></div>
+          <div class="match-card">
+            <div class="match-card__head"><strong>${I('alert','icon-sm')} Emergency Request</strong><span class="live-pill"><i></i> Live matching</span></div>
+            <div class="match-card__body">
+              <div class="request-line"><div class="blood-orb"><span>O−</span></div><div><small>Blood type required</small><strong>O Negative</strong></div><div class="units"><b>4</b><small>Units</small></div></div>
+              <div class="match-route"><div class="route-track"><i></i><i></i></div><div class="route-points"><div><span><small>Matched source</small><strong>Central Blood Bank</strong></span><b>Verified</b></div><div><span><small>Destination</small><strong>Mercy General Hospital</strong></span><b>ETA 12 min</b></div></div></div>
+            </div>
+          </div>
+          <div class="hero-status"><div class="hero-status__icon">${I('ambulance')}</div><div><small>Network status</small><strong>12 facilities responding now</strong></div></div>
+        </div>
+      </section>
+      <section class="stats-strip" id="impact"><div class="stats-strip__inner">
+        <div class="public-stat"><strong>12,458</strong><span>Verified donors</span></div><div class="public-stat"><strong>1,284</strong><span>Matches this month</span></div><div class="public-stat"><strong>98.5%</strong><span>Fulfillment rate</span></div><div class="public-stat"><strong>11 min</strong><span>Average match time</span></div>
+      </div></section>
+      <section class="public-section" id="network"><div class="public-section__inner">
+        <div class="section-heading"><span class="eyebrow">One connected network</span><h2 class="section-title">Built for faster, safer emergency response.</h2><p>A clinically focused platform that helps healthcare teams act with confidence while enabling donors to create measurable impact.</p></div>
+        <div class="feature-grid">
+          <article class="feature"><span class="feature-number">01</span><div class="feature-icon">${I('alert')}</div><h3>Real-time emergency matching</h3><p>Automatically locate compatible blood across the nearest verified facilities and donor network.</p></article>
+          <article class="feature"><span class="feature-number">02</span><div class="feature-icon">${I('box')}</div><h3>Live inventory intelligence</h3><p>Monitor blood levels, expiration risks, and regional shortages from one clinical dashboard.</p></article>
+          <article class="feature"><span class="feature-number">03</span><div class="feature-icon">${I('shield')}</div><h3>Secure verified network</h3><p>Connect only with approved hospitals, licensed facilities, and verified voluntary donors.</p></article>
+        </div>
+      </div></section>
+      <section class="public-section how-section" id="how"><div class="public-section__inner">
+        <div class="section-heading center"><span class="eyebrow">How it works</span><h2 class="section-title">From urgent request to verified match.</h2><p>BloodBridge simplifies a complex emergency workflow into four clear, trackable steps.</p></div>
+        <div class="process-grid"><div class="process"><div class="process-num">1</div><h3>Submit request</h3><p>Clinical staff enter the blood type, units, destination, and urgency.</p></div><div class="process"><div class="process-num">2</div><h3>Find availability</h3><p>The network checks live inventory and eligible nearby donors.</p></div><div class="process"><div class="process-num">3</div><h3>Verify & route</h3><p>Compatibility and optimal transport routes are confirmed.</p></div><div class="process"><div class="process-num">4</div><h3>Deliver & track</h3><p>Teams monitor fulfillment until the blood safely arrives.</p></div></div>
+      </div></section>
+      <section class="cta-section"><div class="cta-card"><div><h2>Your donation can be someone's tomorrow.</h2><p>Join thousands of verified donors ready to answer urgent needs.</p></div><a href="#/register" class="btn btn-lg">Register as a donor ${I('arrow')}</a></div></section>
+    </main>
+    <footer class="public-footer"><div class="footer-inner"><div class="footer-brand">${logo(true)}<p>Connecting donors, hospitals, and blood banks through secure, intelligent emergency matching.</p></div><div class="footer-col"><h4>Platform</h4><a href="#/home" data-scroll="how">How it works</a><a href="#/login">Hospital access</a><a href="#/register">Donor registration</a></div><div class="footer-col"><h4>Company</h4><a href="#/home" data-scroll="about">About us</a><a href="#/home" data-scroll="impact">Our impact</a><a href="#" data-support>Contact</a></div><div class="footer-col"><h4>Legal</h4><a href="#" data-support>Privacy policy</a><a href="#" data-support>Terms of service</a><a href="#" data-support>Security</a></div></div><div class="footer-bottom"><span>© 2026 BloodBridge. All rights reserved.</span><span>Built to save lives, one match at a time.</span></div></footer>
+  </div>`;
+}
+
+function authLayout(kind = 'login', role = 'hospital') {
+  const isLogin = kind === 'login';
+  const isDonor = role === 'donor';
+  const asideTitle = isLogin ? (isDonor ? 'Welcome back, donor.' : 'Secure access for clinical teams.') : 'Connect. Donate. Save lives.';
+  const asideText = isLogin ? (isDonor ? 'Your willingness to donate makes a measurable difference. Sign in to manage appointments and respond to urgent needs.' : 'Monitor inventory, submit emergency requests, and coordinate life-saving matches through one trusted network.') : 'Join our secure network of donors and medical professionals. Your contribution is a vital link in emergency healthcare.';
+  return `<div class="auth-page">
+    <aside class="auth-aside">${logo(true)}<div class="auth-message"><div class="icon-wrap">${I(isLogin ? 'lock' : 'heart','icon-lg')}</div><h1>${asideTitle}</h1><p>${asideText}</p></div><div class="auth-security">${I('shield','icon-sm')} Secure & confidential healthcare network</div></aside>
+    <main class="auth-main"><a href="#/home" class="back-home">${I('x','icon-sm')} Close</a>${isLogin ? loginForm(role) : registerForm()}</main>
+  </div>`;
+}
+
+function loginForm(role) {
+  const isDonor = role === 'donor';
+  return `<div class="auth-card">
+    <div class="auth-heading"><span class="eyebrow">Account access</span><h2>Sign in to BloodBridge</h2><p>${isDonor ? 'Access your donor profile and upcoming appointments.' : 'Use your verified institutional credentials to continue.'}</p></div>
+    <div class="role-switch"><button data-role="hospital" class="${!isDonor ? 'active' : ''}">${I('hospital','icon-sm')} Hospital staff</button><button data-role="donor" class="${isDonor ? 'active' : ''}">${I('heart','icon-sm')} Donor</button></div>
+    <form id="loginForm" data-role-value="${role}">
+      <div class="form-group"><label class="form-label" for="loginEmail">${isDonor ? 'Email or phone number' : 'Institutional email'}</label><div class="input-wrap">${I(isDonor ? 'user' : 'mail')}<input id="loginEmail" type="text" placeholder="${isDonor ? 'alex@example.com' : 'name@hospital.org'}" required /></div></div>
+      <div class="form-group"><label class="form-label" for="loginPassword">Password <a href="#" data-forgot>Forgot password?</a></label><div class="input-wrap">${I('lock')}<input id="loginPassword" type="password" placeholder="Enter your password" required minlength="4"/><button type="button" class="password-toggle" data-password-toggle aria-label="Show password">${I('eye','icon-sm')}</button></div></div>
+      <label class="form-check"><input type="checkbox" checked /> Keep me signed in on this device</label>
+      <button class="btn btn-primary btn-block btn-lg" type="submit">${isDonor ? 'Login as donor' : 'Secure login'} ${I('arrow')}</button>
+    </form>
+    <div class="auth-divider">New to BloodBridge?</div><a href="#/register" class="btn btn-secondary btn-block">${isDonor ? 'Register as a donor' : 'Request access'} ${I('user','icon-sm')}</a>
+    <p class="auth-bottom">Need help? <a href="#" data-support>Contact support</a></p>
+  </div>`;
+}
+
+function registerForm() {
+  return `<div class="auth-card auth-card--wide">
+    <div class="auth-heading"><span class="eyebrow">Join the network</span><h2>Create an account</h2><p>Register to join the BloodBridge donor and healthcare network.</p></div>
+    <form id="registerForm">
+      <div class="form-row"><div class="form-group"><label class="form-label">Full name</label><div class="input-wrap">${I('user')}<input type="text" placeholder="Your full name" required /></div></div><div class="form-group"><label class="form-label">Account type</label><div class="input-wrap">${I('users')}<select class="has-icon" id="accountType"><option value="donor">Blood Donor</option><option value="hospital">Medical Professional</option></select></div></div></div>
+      <div class="form-row"><div class="form-group"><label class="form-label">Blood type</label><div class="input-wrap">${I('drop')}<select class="has-icon" required><option value="">Select type</option><option>A+</option><option>A−</option><option>B+</option><option>B−</option><option>AB+</option><option>AB−</option><option>O+</option><option>O−</option><option>I don't know</option></select></div></div><div class="form-group"><label class="form-label">Contact number</label><div class="input-wrap">${I('phone')}<input type="tel" placeholder="+91 98765 43210" required /></div></div></div>
+      <div class="form-group"><label class="form-label">Email address</label><div class="input-wrap">${I('mail')}<input type="email" placeholder="you@example.com" required /></div></div>
+      <div class="form-group"><label class="form-label">Location</label><div class="input-wrap">${I('pin')}<input type="text" placeholder="Ahmedabad, Gujarat" required /></div></div>
+      <label class="form-check"><input type="checkbox" required /> I agree to BloodBridge's Terms of Service and Privacy Policy.</label>
+      <button class="btn btn-primary btn-block btn-lg" type="submit">Create account ${I('arrow')}</button>
+    </form>
+    <p class="auth-bottom">Already have an account? <a href="#/login">Return to login</a></p><p class="auth-terms">Your information is encrypted and handled according to applicable healthcare privacy standards.</p>
+  </div>`;
+}
+
+const navSets = {
+  hospital: [
+    ['Overview','grid','/dashboard'], ['Emergency Request','alert','/emergency'], ['Active Requests','drop','/requests','6'], ['Find Centers','map','/centers'], ['Inventory','box','/inventory']
+  ],
+  donor: [
+    ['My Dashboard','grid','/donor-dashboard'], ['Blood Requests','alert','/requests','6'], ['Find Centers','map','/centers'], ['My Profile','user','/profile']
+  ],
+  admin: [
+    ['Dashboard','grid','/admin'], ['User Management','users','/users'], ['Inventory','box','/inventory'], ['Pending Requests','file','/pending','3'], ['Verification Queue','shield','/verification','12']
+  ]
+};
+
+function shell(content, activePath, role = 'hospital', title = 'Overview') {
+  const nav = navSets[role];
+  const roleName = role === 'admin' ? 'System Administrator' : role === 'donor' ? 'Verified Donor' : 'Chief Surgeon';
+  const personName = role === 'admin' ? 'Admin Team' : role === 'donor' ? 'Alex Morgan' : 'Dr. Sarah Chen';
+  const initials = role === 'admin' ? 'AD' : role === 'donor' ? 'AM' : 'SC';
+  const groups = role === 'admin' ? ['MANAGEMENT'] : role === 'donor' ? ['DONOR PORTAL'] : ['CLINICAL OPERATIONS'];
+  return `<div class="app-shell">
+    <aside class="sidebar" id="sidebar"><div class="sidebar-brand">${logo(true)}</div><nav class="sidebar-nav"><div class="nav-section-label">${groups[0]}</div>${nav.map(([label, icon, path, count]) => `<a href="#${path}" class="nav-item ${activePath === path ? 'active' : ''}">${I(icon)}<span>${label}</span>${count ? `<span class="nav-count">${count}</span>` : ''}</a>`).join('')}<div class="nav-section-label">ACCOUNT</div><a href="#${role === 'donor' ? '/profile' : '/home'}" class="nav-item">${I('settings')}<span>Settings</span></a><a href="#/home" class="nav-item">${I('log-out')}<span>Sign out</span></a></nav><div class="sidebar-footer"><div class="sidebar-profile"><div class="avatar">${initials}</div><div><strong>${personName}</strong><span>${roleName}</span></div>${I('chevron')}</div></div></aside>
+    <div class="overlay" id="sidebarOverlay" data-sidebar-close></div>
+    <div class="main-shell"><header class="topbar"><div class="topbar-left"><button class="btn-icon sidebar-toggle" data-sidebar-toggle aria-label="Open navigation">${I('menu')}</button><div class="breadcrumb"><span>BloodBridge</span>${I('chevron','icon-sm')}<strong>${title}</strong></div></div><div class="topbar-right"><div class="top-search">${I('search')}<input type="search" placeholder="Search BloodBridge" data-global-search /></div><button class="btn-icon notification-btn" data-notifications aria-label="Notifications">${I('bell')}</button><div class="avatar">${initials}</div></div></header><main class="content">${content}</main></div>
+  </div>`;
+}
+
+function kpi(label, value, icon, color, meta) {
+  return `<div class="card kpi-card"><div class="kpi-top"><span>${label}</span><span class="kpi-icon ${color}">${I(icon)}</span></div><div class="kpi-value">${value}</div><div class="kpi-meta">${meta}</div></div>`;
+}
+
+function pageHead(title, subtitle, actions = '') {
+  return `<div class="page-head"><div class="page-title"><h1>${title}</h1><p>${subtitle}</p></div>${actions ? `<div class="page-actions">${actions}</div>` : ''}</div>`;
+}
+
+function hospitalDashboard() {
+  const content = `${pageHead('System Overview', 'Real-time status of blood inventory and critical requests.', `<button class="btn btn-secondary">${I('download','icon-sm')} Export report</button><a href="#/emergency" class="btn btn-primary">${I('plus','icon-sm')} Emergency Request</a>`)}
+    <section class="kpi-grid">${kpi('ACTIVE REQUESTS','24','alert','red','<span class="text-red">8 critical priority</span>')}${kpi('TOTAL INVENTORY','1,452','box','blue','<span class="up">↗ 12%</span> vs last week')}${kpi('ACTIVE DONORS','386','users','green','Across 12 verified centers')}${kpi('MATCH RATE','98.5%','check-circle','amber','<span class="up">↗ 2.4%</span> this month')}</section>
+    <section class="dashboard-grid"><div class="dashboard-stack"><div class="card map-card"><div class="card-head"><div><h2>Live Operations Map</h2><p>Real-time facility and donor network status</p></div><a href="#/centers" class="link-red">View full map ${I('arrow')}</a></div>${mapMarkup()}</div>
+      <div class="card"><div class="card-head"><div><h2>Urgent Requests</h2><p>Requests requiring immediate fulfillment</p></div><a href="#/requests" class="link-red">View all ${I('arrow')}</a></div><div class="data-table-wrap"><table class="request-table"><thead><tr><th>Type</th><th>Facility</th><th>Priority</th><th>Units</th><th>Time left</th><th></th></tr></thead><tbody>${requests.slice(0,3).map(r => `<tr><td><span class="type-chip">${r.type}</span></td><td><strong>${r.hospital}</strong>${r.reason}</td><td><span class="badge badge-${r.badge} badge-dot">${r.priority}</span></td><td>${r.units} units</td><td>${r.left}</td><td><button class="btn btn-primary btn-sm" data-fulfill="${r.id}">Fulfill</button></td></tr>`).join('')}</tbody></table></div></div></div>
+      <aside class="dashboard-stack"><div class="card"><div class="card-head"><div><h2>Inventory Status</h2><p>Across all active centers</p></div><a href="#/inventory" class="link-red">View all</a></div><div class="inventory-list">${inventory.slice(0,4).map(x => `<div class="inventory-row"><span class="blood-mini">${x.type}</span><div><div class="inventory-name">${x.units} units available</div><div class="inventory-bar"><i class="${x.badge === 'red' ? 'low' : x.badge === 'amber' ? 'warn' : ''}" style="width:${x.percent}%"></i></div></div><span class="text-${x.badge}">${x.status}</span></div>`).join('')}</div></div>
+      <div class="card"><div class="card-head"><div><h2>System Alerts</h2><p>Latest operational updates</p></div><span class="badge badge-red">3 new</span></div><div class="alert-list"><div class="alert-item"><span class="alert-icon red">${I('alert')}</span><div><strong>O− inventory critically low</strong><p>St. Jude Center reports below minimum reserve.</p></div><time>10m</time></div><div class="alert-item"><span class="alert-icon blue">${I('box')}</span><div><strong>Inventory re-stocked</strong><p>150 units of A+ logged at Metro General.</p></div><time>1h</time></div><div class="alert-item"><span class="alert-icon amber">${I('clock')}</span><div><strong>Transport route delayed</strong><p>Route 4A ETA revised by 30 minutes.</p></div><time>3h</time></div></div></div></aside></section>`;
+  return shell(content, '/dashboard', 'hospital', 'Overview');
+}
+
+function adminDashboard() {
+  const content = `${pageHead('Dashboard Overview', 'Real-time clinical metrics and system status.', `<button class="btn btn-secondary">${I('download','icon-sm')} Export analytics</button><a href="#/users" class="btn btn-primary">${I('plus','icon-sm')} Add User</a>`)}
+  <section class="kpi-grid">${kpi('TOTAL ACTIVE DONORS','12,458','users','green','<span class="up">↗ 4.2%</span> this week')}${kpi('CRITICAL REQUESTS','34','alert','red','<span class="text-red">Requires immediate action</span>')}${kpi('LOW INVENTORY ALERTS','8','box','amber','O− (2) · AB− (6)')}${kpi('SUCCESSFUL MATCHES (24H)','1,284','check-circle','blue','<span class="up">98.5%</span> fulfillment rate')}</section>
+  <section class="dashboard-grid"><div class="card map-card"><div class="card-head"><div><h2>Live Operations</h2><p>Regional blood movement and facility status</p></div><a href="#/centers" class="link-red">View full map ${I('arrow')}</a></div>${mapMarkup(true)}</div><div class="card"><div class="card-head"><div><h2>System Alerts</h2><p>Operational events requiring review</p></div><span class="badge badge-red">3 critical</span></div><div class="alert-list"><div class="alert-item"><span class="alert-icon red">${I('ambulance')}</span><div><strong>Transport Delay — Route 4A</strong><p>Vehicle BD-492 reporting a 30m delay. Blood temperature stable.</p></div><time>10 min</time></div><div class="alert-item"><span class="alert-icon blue">${I('box')}</span><div><strong>Inventory Re-stocked: Metro General</strong><p>150 units of A+ successfully delivered and logged.</p></div><time>1 hour</time></div><div class="alert-item"><span class="alert-icon amber">${I('settings')}</span><div><strong>Centrifuge Maintenance Required</strong><p>Unit 7 requires scheduled recalibration.</p></div><time>3 hours</time></div></div><div class="card-body"><a href="#/pending" class="btn btn-secondary btn-block">View all alerts ${I('arrow')}</a></div></div></section>`;
+  return shell(content, '/admin', 'admin', 'Admin Dashboard');
+}
+
+function emergencyPage() {
+  const content = `<div class="emergency-banner"><div class="emergency-banner__icon">${I('alert')}</div><div><h1>Emergency Blood Request</h1><p>Please complete this form immediately. Critical requests alert nearby available blood banks and verified donors as soon as they are submitted.</p></div></div>
+  <form id="emergencyForm"><div class="form-layout"><div class="dashboard-stack"><section class="card form-section"><h2 class="form-section-title"><span>1</span> Patient & blood requirements</h2><div class="form-row"><div class="form-group"><label class="form-label">Patient name / ID <em class="required">*</em></label><input class="form-control" name="patient" placeholder="Enter patient name or ID" required></div><div class="form-group"><label class="form-label">Blood type required <em class="required">*</em></label><select class="form-control" name="bloodType" id="bloodType" required><option value="">Select blood type</option><option>A+</option><option>A−</option><option>B+</option><option>B−</option><option>O+</option><option>O−</option><option>AB+</option><option>AB−</option><option>Unknown / Pending Crossmatch</option></select></div></div><div class="form-row"><div class="form-group"><label class="form-label">Units required <em class="required">*</em></label><input class="form-control" type="number" name="units" id="unitsRequired" min="1" max="50" value="2" required></div><div class="form-group"><label class="form-label">Required by <em class="required">*</em></label><input class="form-control" name="requiredBy" type="datetime-local" required></div></div></section>
+  <section class="card form-section"><h2 class="form-section-title"><span>2</span> Facility & urgency</h2><div class="form-group"><label class="form-label">Hospital / facility location <em class="required">*</em></label><input class="form-control" name="hospital" id="facilityName" value="St. Jude Medical Center" required></div><div class="form-group"><label class="form-label">Urgency level <em class="required">*</em></label><div class="radio-cards"><div class="radio-card"><input id="critical" type="radio" name="urgency" value="Critical" checked><label for="critical"><strong class="text-red">Critical</strong>Need immediately</label></div><div class="radio-card"><input id="high" type="radio" name="urgency" value="High"><label for="high"><strong class="text-amber">High</strong>Within 1 hour</label></div><div class="radio-card"><input id="moderate" type="radio" name="urgency" value="Moderate"><label for="moderate"><strong>Moderate</strong>Within 4 hours</label></div></div></div><div class="form-group"><label class="form-label">Clinical notes <span class="muted">(Optional)</span></label><textarea class="form-control" name="notes" placeholder="Add crossmatch details, patient condition, or handling requirements..."></textarea></div></section></div>
+  <aside class="card summary-card"><div class="card-head"><h2>Request Summary</h2><span class="badge badge-red badge-dot" id="summaryUrgency">Critical</span></div><div class="card-body"><div class="summary-title">${I('file','icon-sm')} Clinical Request</div><div class="summary-item"><span>Blood type</span><strong id="summaryType">Not selected</strong></div><div class="summary-item"><span>Quantity</span><strong id="summaryUnits">2 Units</strong></div><div class="summary-item"><span>Destination</span><strong id="summaryFacility">St. Jude Medical Center</strong></div><div class="summary-note">${I('alert','icon-sm')} Critical requests are immediately shared with the nearest compatible facilities.</div><button class="btn btn-primary btn-block btn-lg" type="submit">${I('alert','icon-sm')} Submit Emergency Request</button><a href="#/dashboard" class="btn btn-ghost btn-block">Cancel</a></div></aside></div></form>`;
+  return shell(content, '/emergency', 'hospital', 'Emergency Request');
+}
+
+function requestsPage() {
+  const cards = requests.map(r => `<article class="card request-card" data-request-card data-priority="${r.priority.toLowerCase()}" data-search="${r.hospital.toLowerCase()} ${r.type.toLowerCase()}"><div class="request-card-head"><div><h3>${r.hospital}</h3><span class="request-location">${I('pin')} ${r.distance}</span></div><span class="badge badge-${r.badge} badge-dot">${r.priority}</span></div><div class="request-info"><div><span>Type required</span><strong class="text-red">${r.type}</strong></div><div><span>Units needed</span><strong>${r.units}</strong></div><div><span>Time left</span><strong>${r.left}</strong></div></div><div class="request-card-foot"><small>${r.reason} · ${r.id}</small><button class="btn ${r.priority === 'Standard' ? 'btn-secondary' : 'btn-primary'} btn-sm" data-fulfill="${r.id}">${r.priority === 'Standard' ? 'View Details' : 'Fulfill Request'}</button></div></article>`).join('');
+  const content = `${pageHead('Active Requests', 'Urgent blood needs from nearby medical facilities.', `<button class="btn btn-secondary">${I('download','icon-sm')} Export</button><a href="#/emergency" class="btn btn-primary">${I('plus','icon-sm')} New Request</a>`)}<div class="card filter-bar"><div class="filter-search">${I('search')}<input id="requestSearch" type="search" placeholder="Search facility or blood type..."></div><select id="priorityFilter" class="filter-select"><option value="all">All priorities</option><option value="critical">Critical</option><option value="high">High</option><option value="standard">Standard</option></select><select class="filter-select"><option>Within 15 miles</option><option>Within 5 miles</option><option>Within 10 miles</option></select><button class="btn btn-secondary btn-sm">${I('filter','icon-sm')} More filters</button></div><section class="requests-grid" id="requestsGrid">${cards}</section>`;
+  return shell(content, '/requests', 'hospital', 'Active Requests');
+}
+
+function inventoryPage() {
+  const rows = inventory.map((x,i) => `<tr><td><span class="type-chip">${x.type}</span></td><td><strong style="font-size:12px;color:var(--slate-900)">${x.units.toLocaleString()}</strong> units</td><td>${x.location}</td><td><div class="stock-level"><div class="stock-level__top"><span>Stock level</span><strong>${x.percent}%</strong></div><div class="stock-level__bar"><i class="${x.badge === 'red' ? 'red' : x.badge === 'amber' ? 'amber' : ''}" style="width:${x.percent}%"></i></div></div></td><td><span class="badge badge-${x.badge} badge-dot">${x.status}</span></td><td><div class="table-actions"><button data-stock="${i}" title="Edit stock">${I('file')}</button><button title="More">${I('settings')}</button></div></td></tr>`).join('');
+  const content = `${pageHead('Inventory Management', 'Detailed view of blood stock levels and expiry alerts.', `<button class="btn btn-secondary">${I('download','icon-sm')} Export</button><button class="btn btn-primary" data-log-delivery>${I('plus','icon-sm')} Log Delivery</button>`)}<section class="kpi-grid inventory-kpis"><div class="card metric-card"><span class="kpi-icon red">${I('drop')}</span><div><small>TOTAL AVAILABLE UNITS</small><strong>4,285</strong> <span class="badge badge-green">↗ 12%</span></div></div><div class="card metric-card"><span class="kpi-icon amber">${I('alert')}</span><div><small>CRITICAL SHORTAGES</small><strong>O−, AB−</strong><div class="text-small muted">Below 3-day reserve</div></div></div><div class="card metric-card"><span class="kpi-icon blue">${I('clock')}</span><div><small>EXPIRING WITHIN 48H</small><strong>142 units</strong><div class="text-small muted">Across 4 facilities</div></div></div></section>
+  <section class="card table-card"><div class="table-tools"><div class="tabs"><button class="tab active">All Blood Types</button><button class="tab">A+</button><button class="tab">O−</button><button class="tab">B−</button></div><div class="page-actions"><select class="filter-select"><option>All Facilities</option><option>Central Blood Bank</option><option>North Wing Regional</option></select><button class="btn btn-secondary btn-sm">${I('filter','icon-sm')} Filter</button></div></div><div class="data-table-wrap"><table class="data-table"><thead><tr><th>Blood Type</th><th>Units Available</th><th>Facility Location</th><th>Capacity</th><th>Status / Expiry Alert</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table></div><div class="table-footer"><span>Showing all 8 blood types across 14 facilities</span><div class="pagination"><button>‹</button><button class="active">1</button><button>2</button><button>›</button></div></div></section>`;
+  return shell(content, '/inventory', 'admin', 'Inventory');
+}
+
+function donorDashboard() {
+  const content = `<section class="donor-hero"><div><h1>Hello, Alex</h1><p>You're eligible to donate now. A single appointment can help save up to three lives.</p><div class="donor-type"><span class="blood-mini">O−</span><div><span>Your blood type</span><strong>O Negative · Universal Donor</strong></div></div></div><div class="impact-box"><div class="impact-stat">${I('heart')}<strong>12</strong><span>Lives saved</span></div><div class="impact-stat">${I('drop')}<strong>4</strong><span>Donations</span></div></div></section>
+  <section class="card urgent-card"><span class="urgent-icon">${I('alert')}</span><div class="urgent-copy"><h3>Urgent Need for O− Blood</h3><p>Local hospitals are critically low on O− blood. Your donation is needed immediately.</p></div><button class="btn btn-primary" data-schedule>Schedule Now ${I('arrow','icon-sm')}</button></section>
+  <section class="quick-grid"><button class="card quick-card" data-schedule><span class="quick-icon">${I('calendar')}</span><span><h3>Schedule Donation</h3><p>Book an appointment at a nearby center.</p></span>${I('chevron')}</button><a href="#/centers" class="card quick-card"><span class="quick-icon">${I('pin')}</span><span><h3>Find Blood Bank</h3><p>Locate the nearest donation facilities.</p></span>${I('chevron')}</a></section>
+  <section class="card"><div class="card-head"><div><h2>Recent Donation History</h2><p>Your completed BloodBridge appointments</p></div><a href="#/profile" class="link-red">View profile ${I('arrow')}</a></div><div class="data-table-wrap"><table class="request-table"><thead><tr><th>Date</th><th>Location</th><th>Donation ID</th><th>Status</th></tr></thead><tbody><tr><td><strong>Oct 12, 2025</strong></td><td>City General Hospital</td><td>DON-24012</td><td><span class="badge badge-green">Completed</span></td></tr><tr><td><strong>Jun 05, 2025</strong></td><td>Metro Blood Center</td><td>DON-23664</td><td><span class="badge badge-green">Completed</span></td></tr><tr><td><strong>Feb 18, 2025</strong></td><td>City General Hospital</td><td>DON-23018</td><td><span class="badge badge-green">Completed</span></td></tr></tbody></table></div></section>`;
+  return shell(content, '/donor-dashboard', 'donor', 'My Dashboard');
+}
+
+function profilePage() {
+  const content = `${pageHead('Donor Profile', 'Manage your identity, health summary, and notification preferences.', `<button class="btn btn-secondary" data-edit-profile>${I('user','icon-sm')} Edit Profile</button><button class="btn btn-primary" data-schedule>${I('calendar','icon-sm')} Schedule Donation</button>`)}<div class="profile-grid"><aside class="card profile-summary"><div class="profile-cover"></div><div class="profile-main"><div class="profile-avatar">SJ</div><h2>Sarah Jenkins</h2><p>Member since February 2022</p><div class="profile-tags"><span class="badge badge-red">O− Negative</span><span class="badge badge-green">Verified Donor</span></div><div class="profile-impact"><div><strong>12</strong><span>Lives saved</span></div><div><strong>4</strong><span>Donations</span></div></div><button class="btn btn-secondary btn-block" data-card>${I('file','icon-sm')} Digital Donor Card</button></div></aside>
+  <div class="profile-content"><section class="card"><div class="card-head"><div><h2>Personal Information</h2><p>Your verified donor contact details</p></div><button class="btn btn-ghost btn-sm" data-edit-profile>Edit</button></div><div class="card-body"><div class="info-grid"><div class="info-item"><span>Full Name</span><strong>Sarah Jenkins</strong></div><div class="info-item"><span>Date of Birth</span><strong>24 August 1994</strong></div><div class="info-item"><span>Email Address</span><strong>sarah.jenkins@example.com</strong></div><div class="info-item"><span>Phone Number</span><strong>+91 98765 48372</strong></div><div class="info-item"><span>Home Address</span><strong>Satellite, Ahmedabad, Gujarat</strong></div><div class="info-item"><span>Last Donation</span><strong>October 12, 2025</strong></div></div></div></section>
+  <section class="card"><div class="card-head"><div><h2>Health Summary</h2><p>Latest pre-donation screening data</p></div><span class="badge badge-green">Updated Oct 12, 2025</span></div><div class="card-body"><div class="health-grid"><div class="health-status">${I('check-circle')}<div><strong>Eligible to Donate</strong><span>All requirements met</span></div></div><div class="health-metric"><span>Hemoglobin</span><strong>14.2 g/dL</strong></div><div class="health-metric"><span>Blood Pressure</span><strong>118/76</strong></div><div class="health-metric"><span>Pulse</span><strong>68 bpm</strong></div></div></div></section>
+  <section class="card"><div class="card-head"><div><h2>Notification Preferences</h2><p>Choose how BloodBridge keeps you informed</p></div></div><div class="card-body"><div class="preference"><span class="quick-icon">${I('alert')}</span><div class="preference-copy"><strong>Urgent Need Alerts</strong><span>Receive SMS when O− blood is needed nearby.</span></div><button class="switch on" aria-label="Toggle urgent alerts"></button></div><div class="preference"><span class="quick-icon">${I('calendar')}</span><div class="preference-copy"><strong>Donation Reminders</strong><span>Email notification when you are eligible again.</span></div><button class="switch on" aria-label="Toggle reminders"></button></div><div class="preference"><span class="quick-icon">${I('heart')}</span><div class="preference-copy"><strong>Share Impact Data</strong><span>Use anonymized impact stats for community goals.</span></div><button class="switch" aria-label="Toggle impact sharing"></button></div></div></section></div></div>`;
+  return shell(content, '/profile', 'donor', 'Donor Profile');
+}
+
+function centersPage() {
+  const list = centers.map((c,i) => `<article class="center-item ${i === 0 ? 'active' : ''}" data-center="${i}"><div class="center-item-top"><div><h3>${c.name}</h3><p>${I('pin')} ${c.address} · ${c.distance}</p></div><span class="badge badge-green badge-dot">Open Now</span></div><div class="center-meta"><div class="center-types">${c.types.map(t => `<span>${t}</span>`).join('')}</div><small>Next: <strong>${c.time}</strong></small></div></article>`).join('');
+  const content = `${pageHead('Find Centers', 'Locate verified hospitals, blood banks, and donation facilities near you.', `<button class="btn btn-secondary">${I('pin','icon-sm')} Use my location</button>`)}<section class="centers-layout"><div class="card centers-panel"><div class="centers-search"><div class="filter-search">${I('search')}<input type="search" placeholder="Search by city or facility..."></div><div class="center-filters"><button class="center-filter active">All Centers</button><button class="center-filter">Hospitals</button><button class="center-filter">Blood Banks</button><button class="center-filter">Mobile Drives</button></div></div><div class="center-list">${list}</div></div><div class="centers-map">${mapMarkup(true)}<div class="center-popover" id="centerPopover"><h3>Mercy General Hospital</h3><p>1240 Healthway Blvd · 0.8 mi away</p><div class="center-popover__row"><span>Next available<strong>Today, 2:30 PM</strong></span><button class="btn btn-primary btn-sm" data-schedule>Book Appointment</button></div></div></div></section>`;
+  return shell(content, '/centers', 'donor', 'Find Centers');
+}
+
+function usersPage() {
+  const rows = users.map((u,i) => `<tr data-user-row data-role="${u.role.toLowerCase()}"><td><div class="table-person"><div class="avatar">${u.initials}</div><div><strong>${u.name}</strong><span>${u.id}</span></div></div></td><td>${u.role}</td><td><span class="type-chip">${u.type}</span></td><td><span class="badge badge-${u.badge} badge-dot">${u.status}</span></td><td>${u.active}</td><td><div class="table-actions"><button data-view-user="${i}" title="View">${I('eye')}</button><button data-edit-user="${i}" title="Edit">${I('file')}</button></div></td></tr>`).join('');
+  const content = `${pageHead('User Management', 'Manage hospital accounts and donor profiles.', `<button class="btn btn-secondary">${I('download','icon-sm')} Export</button><button class="btn btn-primary" data-add-user>${I('plus','icon-sm')} Add User</button>`)}<section class="card table-card"><div class="table-tools"><div class="tabs"><button class="tab active" data-user-filter="all">All Users</button><button class="tab" data-user-filter="donor">Donors</button><button class="tab" data-user-filter="hospital">Hospitals</button><button class="tab" data-user-filter="pending">Pending Verification (12)</button></div><div class="filter-search" style="max-width:240px">${I('search')}<input type="search" id="userSearch" placeholder="Search users..."></div></div><div class="data-table-wrap"><table class="data-table"><thead><tr><th>Name / ID</th><th>Account Type</th><th>Blood Type</th><th>Status</th><th>Last Activity</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table></div><div class="table-footer"><span>Showing 1 to 5 of 42 results</span><div class="pagination"><button>‹</button><button class="active">1</button><button>2</button><button>3</button><button>›</button></div></div></section>`;
+  return shell(content, '/users', 'admin', 'User Management');
+}
+
+function pendingPage() {
+  const items = [
+    {icon:'hospital',name:'Mercy General Hospital',meta:'Requested 10 mins ago · Dr. Sarah Jenkins',priority:'Critical',badge:'red',type:'O− Negative',units:'4 Units'},
+    {icon:'hospital',name:'St. Jude Medical Center',meta:'Requested 45 mins ago · Trauma Wing',priority:'High Priority',badge:'amber',type:'A+ Positive',units:'2 Units'},
+    {icon:'file',name:'Valley Health Clinic',meta:'Requested 2 hours ago · Surgical Prep',priority:'Routine',badge:'green',type:'B− Negative',units:'1 Unit'}
+  ];
+  const cards = items.map((x,i) => `<article class="card approval-card" id="pending-${i}"><div class="approval-entity"><span class="entity-icon">${I(x.icon)}</span><div><h3>${x.name}</h3><p>${x.meta}</p></div></div><div class="approval-data"><span>Priority</span><strong><span class="badge badge-${x.badge} badge-dot">${x.priority}</span></strong></div><div class="approval-data"><span>Requirement</span><strong>${x.type} · ${x.units}</strong></div><div class="approval-actions"><button class="btn btn-danger-outline btn-sm" data-deny="pending-${i}">Deny</button><button class="btn btn-secondary btn-sm" data-details="${x.name}">Details</button><button class="btn btn-primary btn-sm" data-approve="pending-${i}">Approve</button></div></article>`).join('');
+  const content = `${pageHead('Pending Requests', 'Review and approve urgent blood transfusion requests.', `<button class="btn btn-secondary">${I('filter','icon-sm')} Filter Requests</button>`)}<div class="queue-stats"><div class="card queue-stat"><span>TOTAL PENDING</span><strong>24</strong></div><div class="card queue-stat"><span>CRITICAL</span><strong class="text-red">3</strong></div><div class="card queue-stat"><span>HIGH PRIORITY</span><strong class="text-amber">8</strong></div><div class="card queue-stat"><span>APPROVED TODAY</span><strong class="text-green">17</strong></div></div><section class="approval-list">${cards}</section>`;
+  return shell(content, '/pending', 'admin', 'Pending Requests');
+}
+
+function verificationPage() {
+  const queue = [
+    {icon:'hospital',name:'Mercy General Hospital',id:'HOSP-8921',type:'Hospital',date:'Aug 19, 2026',wait:'48h+ Wait',status:'Pending License Verification',risk:'red'},
+    {icon:'user',name:'Sarah Jenkins',id:'DNR-4492',type:'Donor',date:'Aug 21, 2026',wait:'24h Wait',status:'Pending ID Check',risk:'amber'},
+    {icon:'user',name:'Michael Chen',id:'DNR-4495',type:'Donor',date:'Aug 22, 2026',wait:'2h Wait',status:'Pending Medical History',risk:'green'}
+  ];
+  const rows = queue.map((q,i) => `<tr id="verify-${i}"><td><div class="table-person"><span class="entity-icon">${I(q.icon)}</span><div><strong>${q.name}</strong><span>ID: ${q.id}</span></div></div></td><td>${q.type}</td><td>${q.date}<br><span class="text-${q.risk}">${q.wait}</span></td><td><span class="badge badge-${q.risk}">${q.status}</span></td><td><button class="btn btn-primary btn-sm" data-review="${i}">Review</button></td></tr>`).join('');
+  const content = `${pageHead('Verification Queue', 'Review user documentation for clinical approval.', `<button class="btn btn-secondary">${I('filter','icon-sm')} Filter Queue</button>`)}<div class="queue-stats"><div class="card queue-stat"><span>TOTAL PENDING</span><strong>12</strong></div><div class="card queue-stat"><span>WAITING > 48H</span><strong class="text-red">3</strong></div><div class="card queue-stat"><span>HOSPITALS</span><strong>4</strong></div><div class="card queue-stat"><span>DONORS</span><strong>8</strong></div></div><section class="card table-card"><div class="table-tools"><div class="tabs"><button class="tab active">All</button><button class="tab">Hospitals</button><button class="tab">Donors</button></div><button class="btn btn-secondary btn-sm">${I('download','icon-sm')} Export Queue</button></div><div class="data-table-wrap"><table class="data-table"><thead><tr><th>Entity Name</th><th>Type</th><th>Submission Date</th><th>Status / Risk</th><th>Action</th></tr></thead><tbody>${rows}</tbody></table></div><div class="table-footer"><span>Showing 1–3 of 12</span><div class="pagination"><button>‹</button><button class="active">1</button><button>2</button><button>3</button><button>4</button><button>›</button></div></div></section>`;
+  return shell(content, '/verification', 'admin', 'Verification Queue');
+}
+
+function notFound() {
+  return `<div class="auth-page"><aside class="auth-aside">${logo(true)}<div class="auth-message"><div class="icon-wrap">${I('alert')}</div><h1>Page not found.</h1><p>The BloodBridge page you're looking for may have moved or is no longer available.</p></div></aside><main class="auth-main"><div class="auth-card"><div class="auth-heading"><span class="eyebrow">Error 404</span><h2>Let's get you back on track</h2><p>Return to the homepage or open a secure demo dashboard.</p></div><a href="#/home" class="btn btn-primary btn-block btn-lg">Return home ${I('arrow')}</a><a href="#/dashboard" class="btn btn-secondary btn-block" style="margin-top:10px">Open dashboard</a></div></main></div>`;
+}
+
+function routePage() {
+  const { path, query } = getRoute();
+  const pages = {
+    '/home': homePage,
+    '/login': () => authLayout('login', query.get('role') || 'hospital'),
+    '/register': () => authLayout('register'),
+    '/dashboard': hospitalDashboard,
+    '/emergency': emergencyPage,
+    '/requests': requestsPage,
+    '/inventory': inventoryPage,
+    '/donor-dashboard': donorDashboard,
+    '/profile': profilePage,
+    '/centers': centersPage,
+    '/admin': adminDashboard,
+    '/users': usersPage,
+    '/pending': pendingPage,
+    '/verification': verificationPage
+  };
+  app.innerHTML = (pages[path] || notFound)();
+  window.scrollTo(0, 0);
+  bindPageSpecific(path);
+}
+
+function scheduleModal() {
+  openModal(`<div class="modal-head"><h2>Schedule a Donation</h2><button class="modal-close" data-close-modal>${I('x')}</button></div><form id="scheduleForm"><div class="modal-body"><div class="form-group"><label class="form-label">Donation center</label><select class="form-control" required>${centers.map(c => `<option>${c.name}</option>`).join('')}</select></div><div class="form-row"><div class="form-group"><label class="form-label">Preferred date</label><input class="form-control" type="date" required></div><div class="form-group"><label class="form-label">Preferred time</label><select class="form-control" required><option>09:00 AM</option><option>11:30 AM</option><option>02:30 PM</option><option>05:00 PM</option></select></div></div><div class="summary-note">${I('check-circle','icon-sm')} Your donor eligibility will be confirmed before the appointment.</div></div><div class="modal-foot"><button type="button" class="btn btn-secondary" data-close-modal>Cancel</button><button type="submit" class="btn btn-primary">Confirm Appointment</button></div></form>`);
+}
+
+function userModal(title = 'Add New User') {
+  openModal(`<div class="modal-head"><h2>${title}</h2><button class="modal-close" data-close-modal>${I('x')}</button></div><form id="userForm"><div class="modal-body"><div class="form-row"><div class="form-group"><label class="form-label">Full name</label><input class="form-control" placeholder="Enter full name" required></div><div class="form-group"><label class="form-label">Account type</label><select class="form-control"><option>Donor</option><option>Hospital Staff</option><option>Administrator</option></select></div></div><div class="form-group"><label class="form-label">Email address</label><input class="form-control" type="email" placeholder="name@example.com" required></div><div class="form-row"><div class="form-group"><label class="form-label">Blood type</label><select class="form-control"><option>Not Applicable</option><option>O−</option><option>O+</option><option>A−</option><option>A+</option><option>B−</option><option>B+</option></select></div><div class="form-group"><label class="form-label">Status</label><select class="form-control"><option>Pending Verification</option><option>Verified</option></select></div></div></div><div class="modal-foot"><button type="button" class="btn btn-secondary" data-close-modal>Cancel</button><button type="submit" class="btn btn-primary">Save User</button></div></form>`);
+}
+
+function deliveryModal() {
+  openModal(`<div class="modal-head"><h2>Log Inventory Delivery</h2><button class="modal-close" data-close-modal>${I('x')}</button></div><form id="deliveryForm"><div class="modal-body"><div class="form-row"><div class="form-group"><label class="form-label">Blood type</label><select class="form-control" required><option>O−</option><option>O+</option><option>A−</option><option>A+</option><option>B−</option><option>B+</option><option>AB−</option><option>AB+</option></select></div><div class="form-group"><label class="form-label">Units received</label><input class="form-control" type="number" min="1" placeholder="0" required></div></div><div class="form-group"><label class="form-label">Receiving facility</label><select class="form-control">${centers.map(c => `<option>${c.name}</option>`).join('')}</select></div><div class="form-group"><label class="form-label">Batch / tracking ID</label><input class="form-control" placeholder="e.g. BLD-2026-00482" required></div></div><div class="modal-foot"><button type="button" class="btn btn-secondary" data-close-modal>Cancel</button><button type="submit" class="btn btn-primary">Log Delivery</button></div></form>`);
+}
+
+function verificationModal(index) {
+  const names = ['Mercy General Hospital', 'Sarah Jenkins', 'Michael Chen'];
+  openModal(`<div class="modal-head"><h2>Review Verification</h2><button class="modal-close" data-close-modal>${I('x')}</button></div><div class="modal-body"><div class="approval-entity"><span class="entity-icon">${I(index === '0' ? 'hospital' : 'user')}</span><div><h3 style="margin:0 0 5px">${names[Number(index)]}</h3><p class="muted" style="margin:0;font-size:10px">Submitted documents are ready for review</p></div></div><div class="separator" style="margin:18px 0"></div><div class="preference"><span class="quick-icon">${I('file')}</span><div class="preference-copy"><strong>Identity Document</strong><span>Government-issued photo identification</span></div><span class="badge badge-green">Verified</span></div><div class="preference"><span class="quick-icon">${I('shield')}</span><div class="preference-copy"><strong>Clinical / Donor Record</strong><span>Credentials and safety information</span></div><span class="badge badge-amber">Review</span></div><div class="summary-note">${I('alert','icon-sm')} Approval grants access to the verified BloodBridge network.</div></div>`, `<button class="btn btn-danger-outline" data-close-modal>Decline</button><button class="btn btn-primary" data-verify-approve="verify-${index}">Approve Verification</button>`);
+}
+
+function bindPageSpecific(path) {
+  if (path === '/emergency') {
+    const type = document.getElementById('bloodType');
+    const units = document.getElementById('unitsRequired');
+    const facility = document.getElementById('facilityName');
+    const sync = () => {
+      document.getElementById('summaryType').textContent = type.value || 'Not selected';
+      document.getElementById('summaryUnits').textContent = `${units.value || 0} Unit${units.value === '1' ? '' : 's'}`;
+      document.getElementById('summaryFacility').textContent = facility.value || 'Not entered';
+      const urgency = document.querySelector('input[name="urgency"]:checked')?.value || 'Critical';
+      document.getElementById('summaryUrgency').textContent = urgency;
+    };
+    [type, units, facility, ...document.querySelectorAll('input[name="urgency"]')].forEach(el => el?.addEventListener('input', sync));
+  }
+  if (path === '/requests') {
+    const search = document.getElementById('requestSearch');
+    const filter = document.getElementById('priorityFilter');
+    const run = () => {
+      const q = search.value.toLowerCase().trim();
+      const f = filter.value;
+      let visible = 0;
+      document.querySelectorAll('[data-request-card]').forEach(card => {
+        const show = card.dataset.search.includes(q) && (f === 'all' || card.dataset.priority === f);
+        card.style.display = show ? '' : 'none';
+        if (show) visible++;
+      });
+      const old = document.getElementById('requestsEmpty');
+      if (old) old.remove();
+      if (!visible) document.getElementById('requestsGrid').insertAdjacentHTML('beforeend', `<div class="empty-state" id="requestsEmpty">${I('search')}<h3>No matching requests</h3><p>Try another facility, blood type, or priority.</p></div>`);
+    };
+    search.addEventListener('input', run); filter.addEventListener('change', run);
+  }
+}
+
+app.addEventListener('click', (e) => {
+  const el = e.target.closest('button, a, [data-center]');
+  if (!el) return;
+  if (el.matches('[data-mobile-menu]')) document.getElementById('publicLinks')?.classList.toggle('open');
+  if (el.matches('[data-scroll]')) { e.preventDefault(); document.getElementById(el.dataset.scroll)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); document.getElementById('publicLinks')?.classList.remove('open'); }
+  if (el.matches('[data-sidebar-toggle]')) { document.getElementById('sidebar')?.classList.add('open'); document.getElementById('sidebarOverlay')?.classList.add('open'); }
+  if (el.matches('[data-sidebar-close]')) { document.getElementById('sidebar')?.classList.remove('open'); el.classList.remove('open'); }
+  if (el.matches('[data-role]')) { e.preventDefault(); navigate(`/login?role=${el.dataset.role}`); }
+  if (el.matches('[data-password-toggle]')) { const input = el.parentElement.querySelector('input'); input.type = input.type === 'password' ? 'text' : 'password'; }
+  if (el.matches('[data-forgot]')) { e.preventDefault(); openModal(`<div class="modal-head"><h2>Reset Password</h2><button class="modal-close" data-close-modal>${I('x')}</button></div><form id="forgotForm"><div class="modal-body"><p class="muted" style="font-size:11px;line-height:1.6;margin-top:0">Enter the email associated with your account and we'll send you a secure reset link.</p><div class="form-group"><label class="form-label">Email Address</label><div class="input-wrap">${I('mail')}<input type="email" placeholder="you@example.com" required></div></div></div><div class="modal-foot"><button type="button" class="btn btn-secondary" data-close-modal>Cancel</button><button type="submit" class="btn btn-primary">Send Reset Link</button></div></form>`); }
+  if (el.matches('[data-support]')) { e.preventDefault(); toast('Support request started', 'Our emergency support desk is available 24/7.'); }
+  if (el.matches('[data-notifications]')) { toast('3 new notifications', 'O− shortage, one transport update, and a verification request.'); }
+  if (el.matches('[data-fulfill]')) {
+    const card = el.closest('.request-card'); if (card) card.classList.add('fulfilled');
+    el.textContent = 'Response Sent'; el.disabled = true; toast('Response sent', `Your facility response for ${el.dataset.fulfill} has been recorded.`);
+  }
+  if (el.matches('[data-schedule]')) scheduleModal();
+  if (el.matches('[data-card]')) openModal(`<div class="modal-head"><h2>Digital Donor Card</h2><button class="modal-close" data-close-modal>${I('x')}</button></div><div class="modal-body"><div class="donor-hero" style="display:block;min-height:210px;margin:0"><div style="display:flex;justify-content:space-between;align-items:start">${logo(true)}<span class="badge badge-green">VERIFIED</span></div><div style="margin-top:38px"><small style="color:#91a0b2">DONOR NAME</small><h3 style="margin:5px 0 17px">Sarah Jenkins</h3><div style="display:flex;gap:40px"><div><small style="color:#91a0b2">BLOOD TYPE</small><strong style="display:block;font-size:22px;margin-top:3px">O−</strong></div><div><small style="color:#91a0b2">DONOR ID</small><strong style="display:block;margin-top:8px">DNR-4492</strong></div></div></div></div></div>`);
+  if (el.matches('[data-edit-profile]')) userModal('Edit Donor Profile');
+  if (el.matches('.switch')) el.classList.toggle('on');
+  if (el.matches('[data-log-delivery]')) deliveryModal();
+  if (el.matches('[data-stock]')) deliveryModal();
+  if (el.matches('[data-add-user]')) userModal();
+  if (el.matches('[data-edit-user]')) userModal('Edit User');
+  if (el.matches('[data-view-user]')) { const u = users[Number(el.dataset.viewUser)]; openModal(`<div class="modal-head"><h2>User Details</h2><button class="modal-close" data-close-modal>${I('x')}</button></div><div class="modal-body"><div class="approval-entity"><div class="profile-avatar" style="width:60px;height:60px;margin:0;font-size:16px">${u.initials}</div><div><h3 style="margin:0 0 5px">${u.name}</h3><p class="muted" style="margin:0;font-size:10px">${u.id} · ${u.role}</p></div></div><div class="separator" style="margin:18px 0"></div><div class="summary-item"><span>Blood type</span><strong>${u.type}</strong></div><div class="summary-item"><span>Status</span><strong><span class="badge badge-${u.badge}">${u.status}</span></strong></div><div class="summary-item"><span>Last activity</span><strong>${u.active}</strong></div></div>`); }
+  if (el.matches('[data-user-filter]')) {
+    document.querySelectorAll('[data-user-filter]').forEach(b => b.classList.remove('active')); el.classList.add('active');
+    const f = el.dataset.userFilter; document.querySelectorAll('[data-user-row]').forEach(row => { row.style.display = f === 'all' || row.dataset.role === f || (f === 'pending' && row.textContent.includes('Pending')) ? '' : 'none'; });
+  }
+  if (el.matches('[data-approve]')) { document.getElementById(el.dataset.approve)?.remove(); toast('Request approved', 'Matching and dispatch teams have been notified.'); }
+  if (el.matches('[data-deny]')) { document.getElementById(el.dataset.deny)?.remove(); toast('Request denied', 'The decision was recorded and the requester notified.', 'error'); }
+  if (el.matches('[data-details]')) toast('Request details opened', `${el.dataset.details} submitted complete clinical documentation.`);
+  if (el.matches('[data-review]')) verificationModal(el.dataset.review);
+  if (el.matches('[data-center]')) {
+    document.querySelectorAll('[data-center]').forEach(x => x.classList.remove('active')); el.classList.add('active'); const c = centers[Number(el.dataset.center)]; const pop = document.getElementById('centerPopover'); if (pop) pop.innerHTML = `<h3>${c.name}</h3><p>${c.address} · ${c.distance} away</p><div class="center-popover__row"><span>Next available<strong>${c.time}</strong></span><button class="btn btn-primary btn-sm" data-schedule>Book Appointment</button></div>`;
+  }
+});
+
+document.addEventListener('click', (e) => { if (e.target.closest('[data-close-modal]')) closeModal(); });
+
+document.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const form = e.target;
+  if (form.id === 'loginForm') { const role = form.dataset.roleValue; toast('Secure login successful', 'Opening your BloodBridge workspace...'); setTimeout(() => navigate(role === 'donor' ? '/donor-dashboard' : '/dashboard'), 450); }
+  if (form.id === 'registerForm') { openModal(`<div class="modal-head"><h2>Registration Complete</h2><button class="modal-close" data-close-modal>${I('x')}</button></div><div class="modal-body"><div class="success-state"><div class="success-mark">${I('check')}</div><h3>Welcome to BloodBridge</h3><p>Your account has been created. Verification instructions have been sent to your email.</p></div></div>`, `<a href="#/login?role=donor" class="btn btn-primary" data-close-modal>Continue to Login ${I('arrow','icon-sm')}</a>`); }
+  if (form.id === 'emergencyForm') { const fd = new FormData(form); openModal(`<div class="modal-head"><h2>Request Submitted</h2><button class="modal-close" data-close-modal>${I('x')}</button></div><div class="modal-body"><div class="success-state"><div class="success-mark">${I('check')}</div><h3>Emergency request is live</h3><p>BloodBridge is searching for ${fd.get('units')} units of ${fd.get('bloodType')} near ${fd.get('hospital')}. Critical facilities have been alerted.</p></div><div class="summary-note">${I('clock','icon-sm')} Estimated matching time: under 5 minutes</div></div>`, `<a href="#/requests" class="btn btn-primary" data-close-modal>Track Request ${I('arrow','icon-sm')}</a>`); }
+  if (form.id === 'scheduleForm') { closeModal(); toast('Appointment confirmed', 'Your donation appointment has been added successfully.'); }
+  if (form.id === 'forgotForm') { closeModal(); toast('Reset link sent', 'Check your email for secure password reset instructions.'); }
+  if (form.id === 'userForm') { closeModal(); toast('User saved', 'The BloodBridge user record has been updated.'); }
+  if (form.id === 'deliveryForm') { closeModal(); toast('Delivery logged', 'Inventory totals have been updated across the network.'); }
+});
+
+document.addEventListener('click', (e) => {
+  const approve = e.target.closest('[data-verify-approve]');
+  if (approve) { const id = approve.dataset.verifyApprove; closeModal(); document.getElementById(id)?.remove(); toast('Verification approved', 'The account now has access to the verified network.'); }
+});
+
+window.addEventListener('hashchange', routePage);
+routePage();
