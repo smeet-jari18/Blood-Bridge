@@ -3,7 +3,9 @@ const modalRoot = document.getElementById('modalRoot');
 const toastRoot = document.getElementById('toastRoot');
 
 const I = (name, cls = '') => `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
-const logo = (white = false) => `<a class="logo ${white ? 'logo--white' : ''}" href="#/home" aria-label="BloodBridge home"><span class="logo-mark">${I('drop')}</span><span>BloodBridge</span></a>`;
+// Official Stitch logo is embedded so it also works when index.html is opened directly on Windows.
+const LOGO_COLOR = "data:image/webp;base64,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";
+const logo = (onDark = false) => `<a class="logo logo-image ${onDark ? 'logo--on-dark' : ''}" href="#/home" data-home-link aria-label="BloodBridge — go to homepage"><img class="brand-logo" src="${LOGO_COLOR}" alt="BloodBridge" /></a>`;
 
 const requests = [
   { id: 'REQ-2408', hospital: 'City General Hospital', distance: '2.4 miles away', priority: 'Critical', badge: 'red', type: 'O−', units: 4, left: '2h', reason: 'Trauma Surgery' },
@@ -60,8 +62,9 @@ function toast(title, message, type = 'success') {
 }
 
 function openModal(content, footer = '') {
-  modalRoot.innerHTML = `<div class="modal-backdrop" data-close-modal><div class="modal" role="dialog" aria-modal="true" onclick="event.stopPropagation()">${content}${footer ? `<div class="modal-foot">${footer}</div>` : ''}</div></div>`;
+  modalRoot.innerHTML = `<div class="modal-backdrop" data-modal-backdrop><div class="modal" role="dialog" aria-modal="true" aria-label="BloodBridge dialog">${content}${footer ? `<div class="modal-foot">${footer}</div>` : ''}</div></div>`;
   document.body.style.overflow = 'hidden';
+  requestAnimationFrame(() => modalRoot.querySelector('.modal-close, input, select, button')?.focus());
 }
 
 function closeModal() {
@@ -94,7 +97,7 @@ function publicNav() {
     <div class="public-nav__inner">
       ${logo()}
       <div class="public-links" id="publicLinks">
-        <a href="#/home" data-scroll="how">How it works</a><a href="#/home" data-scroll="network">Our network</a><a href="#/home" data-scroll="impact">Impact</a><a href="#/home" data-scroll="about">About us</a>
+        <a href="#/home" data-scroll="about">About us</a><a href="#/home" data-scroll="impact">Impact</a><a href="#/home" data-scroll="network">Our network</a><a href="#/home" data-scroll="how">How it works</a>
       </div>
       <div class="public-actions">
         <a href="#/login" class="btn btn-secondary btn-sm">Sign in</a>
@@ -133,7 +136,7 @@ function homePage() {
         </div>
       </section>
       <section class="stats-strip" id="impact"><div class="stats-strip__inner">
-        <div class="public-stat"><strong>12,458</strong><span>Verified donors</span></div><div class="public-stat"><strong>1,284</strong><span>Matches this month</span></div><div class="public-stat"><strong>98.5%</strong><span>Fulfillment rate</span></div><div class="public-stat"><strong>11 min</strong><span>Average match time</span></div>
+        <div class="public-stat"><strong data-count="12458" data-format="comma">0</strong><span>Verified donors</span></div><div class="public-stat"><strong data-count="1284" data-format="comma">0</strong><span>Matches this month</span></div><div class="public-stat"><strong data-count="98.5" data-decimals="1" data-suffix="%">0%</strong><span>Fulfillment rate</span></div><div class="public-stat"><strong data-count="11" data-suffix=" min">0 min</strong><span>Average match time</span></div>
       </div></section>
       <section class="public-section" id="network"><div class="public-section__inner">
         <div class="section-heading"><span class="eyebrow">One connected network</span><h2 class="section-title">Built for faster, safer emergency response.</h2><p>A clinically focused platform that helps healthcare teams act with confidence while enabling donors to create measurable impact.</p></div>
@@ -214,7 +217,7 @@ function shell(content, activePath, role = 'hospital', title = 'Overview') {
   const initials = role === 'admin' ? 'AD' : role === 'donor' ? 'AM' : 'SC';
   const groups = role === 'admin' ? ['MANAGEMENT'] : role === 'donor' ? ['DONOR PORTAL'] : ['CLINICAL OPERATIONS'];
   return `<div class="app-shell">
-    <aside class="sidebar" id="sidebar"><div class="sidebar-brand">${logo(true)}</div><nav class="sidebar-nav"><div class="nav-section-label">${groups[0]}</div>${nav.map(([label, icon, path, count]) => `<a href="#${path}" class="nav-item ${activePath === path ? 'active' : ''}">${I(icon)}<span>${label}</span>${count ? `<span class="nav-count">${count}</span>` : ''}</a>`).join('')}<div class="nav-section-label">ACCOUNT</div><a href="#${role === 'donor' ? '/profile' : '/home'}" class="nav-item">${I('settings')}<span>Settings</span></a><a href="#/home" class="nav-item">${I('log-out')}<span>Sign out</span></a></nav><div class="sidebar-footer"><div class="sidebar-profile"><div class="avatar">${initials}</div><div><strong>${personName}</strong><span>${roleName}</span></div>${I('chevron')}</div></div></aside>
+    <aside class="sidebar" id="sidebar"><div class="sidebar-brand">${logo()}</div><nav class="sidebar-nav"><div class="nav-section-label">${groups[0]}</div>${nav.map(([label, icon, path, count]) => `<a href="#${path}" class="nav-item ${activePath === path ? 'active' : ''}">${I(icon)}<span>${label}</span>${count ? `<span class="nav-count">${count}</span>` : ''}</a>`).join('')}<div class="nav-section-label">ACCOUNT</div><a href="#${role === 'donor' ? '/profile' : '/home'}" class="nav-item">${I('settings')}<span>Settings</span></a><a href="#/home" class="nav-item">${I('log-out')}<span>Sign out</span></a></nav><div class="sidebar-footer"><div class="sidebar-profile"><div class="avatar">${initials}</div><div><strong>${personName}</strong><span>${roleName}</span></div>${I('chevron')}</div></div></aside>
     <div class="overlay" id="sidebarOverlay" data-sidebar-close></div>
     <div class="main-shell"><header class="topbar"><div class="topbar-left"><button class="btn-icon sidebar-toggle" data-sidebar-toggle aria-label="Open navigation">${I('menu')}</button><div class="breadcrumb"><span>BloodBridge</span>${I('chevron','icon-sm')}<strong>${title}</strong></div></div><div class="topbar-right"><div class="top-search">${I('search')}<input type="search" placeholder="Search BloodBridge" data-global-search /></div><button class="btn-icon notification-btn" data-notifications aria-label="Notifications">${I('bell')}</button><div class="avatar">${initials}</div></div></header><main class="content">${content}</main></div>
   </div>`;
@@ -357,10 +360,71 @@ function deliveryModal() {
 
 function verificationModal(index) {
   const names = ['Mercy General Hospital', 'Sarah Jenkins', 'Michael Chen'];
-  openModal(`<div class="modal-head"><h2>Review Verification</h2><button class="modal-close" data-close-modal>${I('x')}</button></div><div class="modal-body"><div class="approval-entity"><span class="entity-icon">${I(index === '0' ? 'hospital' : 'user')}</span><div><h3 style="margin:0 0 5px">${names[Number(index)]}</h3><p class="muted" style="margin:0;font-size:10px">Submitted documents are ready for review</p></div></div><div class="separator" style="margin:18px 0"></div><div class="preference"><span class="quick-icon">${I('file')}</span><div class="preference-copy"><strong>Identity Document</strong><span>Government-issued photo identification</span></div><span class="badge badge-green">Verified</span></div><div class="preference"><span class="quick-icon">${I('shield')}</span><div class="preference-copy"><strong>Clinical / Donor Record</strong><span>Credentials and safety information</span></div><span class="badge badge-amber">Review</span></div><div class="summary-note">${I('alert','icon-sm')} Approval grants access to the verified BloodBridge network.</div></div>`, `<button class="btn btn-danger-outline" data-close-modal>Decline</button><button class="btn btn-primary" data-verify-approve="verify-${index}">Approve Verification</button>`);
+  openModal(`<div class="modal-head"><h2>Review Verification</h2><button class="modal-close" data-close-modal>${I('x')}</button></div><div class="modal-body"><div class="approval-entity"><span class="entity-icon">${I(index === '0' ? 'hospital' : 'user')}</span><div><h3 style="margin:0 0 5px">${names[Number(index)]}</h3><p class="muted" style="margin:0;font-size:10px">Submitted documents are ready for review</p></div></div><div class="separator" style="margin:18px 0"></div><div class="preference"><span class="quick-icon">${I('file')}</span><div class="preference-copy"><strong>Identity Document</strong><span>Government-issued photo identification</span></div><span class="badge badge-green">Verified</span></div><div class="preference"><span class="quick-icon">${I('shield')}</span><div class="preference-copy"><strong>Clinical / Donor Record</strong><span>Credentials and safety information</span></div><span class="badge badge-amber">Review</span></div><div class="summary-note">${I('alert','icon-sm')} Approval grants access to the verified BloodBridge network.</div></div>`, `<button class="btn btn-danger-outline" data-verify-decline="verify-${index}">Decline</button><button class="btn btn-primary" data-verify-approve="verify-${index}">Approve Verification</button>`);
+}
+
+function animateCounter(element) {
+  if (element.dataset.counted === 'true') return;
+  element.dataset.counted = 'true';
+  const target = Number(element.dataset.count || 0);
+  const decimals = Number(element.dataset.decimals || 0);
+  const suffix = element.dataset.suffix || '';
+  const useComma = element.dataset.format === 'comma';
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const duration = reducedMotion ? 0 : 1450;
+  const start = performance.now();
+  const renderValue = (value) => {
+    const fixed = decimals ? value.toFixed(decimals) : Math.round(value).toString();
+    const output = useComma ? Number(fixed).toLocaleString('en-IN', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) : fixed;
+    element.textContent = `${output}${suffix}`;
+  };
+  if (!duration) { renderValue(target); return; }
+  const tick = (now) => {
+    const progress = Math.min((now - start) / duration, 1);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    renderValue(target * eased);
+    if (progress < 1) requestAnimationFrame(tick);
+    else renderValue(target);
+  };
+  requestAnimationFrame(tick);
 }
 
 function bindPageSpecific(path) {
+  if (path === '/home') {
+    const animated = document.querySelectorAll('.section-heading, .feature, .process, .public-stat, .cta-card');
+    animated.forEach((el, index) => {
+      el.classList.add('reveal');
+      el.style.setProperty('--reveal-delay', `${(index % 4) * 70}ms`);
+    });
+    if ('IntersectionObserver' in window) {
+      const observer = new IntersectionObserver((entries, currentObserver) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+            currentObserver.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.14, rootMargin: '0px 0px -35px' });
+      animated.forEach(el => observer.observe(el));
+    } else {
+      animated.forEach(el => el.classList.add('is-visible'));
+    }
+
+    const counters = document.querySelectorAll('[data-count]');
+    if ('IntersectionObserver' in window) {
+      const counterObserver = new IntersectionObserver((entries, currentObserver) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            animateCounter(entry.target);
+            currentObserver.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.55 });
+      counters.forEach(counter => counterObserver.observe(counter));
+    } else {
+      counters.forEach(animateCounter);
+    }
+  }
   if (path === '/emergency') {
     const type = document.getElementById('bloodType');
     const units = document.getElementById('unitsRequired');
@@ -397,6 +461,12 @@ function bindPageSpecific(path) {
 app.addEventListener('click', (e) => {
   const el = e.target.closest('button, a, [data-center]');
   if (!el) return;
+  if (el.matches('[data-home-link]')) {
+    e.preventDefault();
+    document.getElementById('publicLinks')?.classList.remove('open');
+    if (getRoute().path === '/home') window.scrollTo({ top: 0, behavior: 'smooth' });
+    else navigate('/home');
+  }
   if (el.matches('[data-mobile-menu]')) document.getElementById('publicLinks')?.classList.toggle('open');
   if (el.matches('[data-scroll]')) { e.preventDefault(); document.getElementById(el.dataset.scroll)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); document.getElementById('publicLinks')?.classList.remove('open'); }
   if (el.matches('[data-sidebar-toggle]')) { document.getElementById('sidebar')?.classList.add('open'); document.getElementById('sidebarOverlay')?.classList.add('open'); }
@@ -432,14 +502,31 @@ app.addEventListener('click', (e) => {
   }
 });
 
-document.addEventListener('click', (e) => { if (e.target.closest('[data-close-modal]')) closeModal(); });
+document.addEventListener('click', (e) => {
+  const routeButton = e.target.closest('[data-modal-route]');
+  if (routeButton) {
+    e.preventDefault();
+    const destination = routeButton.dataset.modalRoute;
+    closeModal();
+    navigate(destination);
+    return;
+  }
+  if (e.target.matches('[data-modal-backdrop]') || e.target.closest('[data-close-modal]')) {
+    e.preventDefault();
+    closeModal();
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && modalRoot.children.length) closeModal();
+});
 
 document.addEventListener('submit', (e) => {
   e.preventDefault();
   const form = e.target;
   if (form.id === 'loginForm') { const role = form.dataset.roleValue; toast('Secure login successful', 'Opening your BloodBridge workspace...'); setTimeout(() => navigate(role === 'donor' ? '/donor-dashboard' : '/dashboard'), 450); }
-  if (form.id === 'registerForm') { openModal(`<div class="modal-head"><h2>Registration Complete</h2><button class="modal-close" data-close-modal>${I('x')}</button></div><div class="modal-body"><div class="success-state"><div class="success-mark">${I('check')}</div><h3>Welcome to BloodBridge</h3><p>Your account has been created. Verification instructions have been sent to your email.</p></div></div>`, `<a href="#/login?role=donor" class="btn btn-primary" data-close-modal>Continue to Login ${I('arrow','icon-sm')}</a>`); }
-  if (form.id === 'emergencyForm') { const fd = new FormData(form); openModal(`<div class="modal-head"><h2>Request Submitted</h2><button class="modal-close" data-close-modal>${I('x')}</button></div><div class="modal-body"><div class="success-state"><div class="success-mark">${I('check')}</div><h3>Emergency request is live</h3><p>BloodBridge is searching for ${fd.get('units')} units of ${fd.get('bloodType')} near ${fd.get('hospital')}. Critical facilities have been alerted.</p></div><div class="summary-note">${I('clock','icon-sm')} Estimated matching time: under 5 minutes</div></div>`, `<a href="#/requests" class="btn btn-primary" data-close-modal>Track Request ${I('arrow','icon-sm')}</a>`); }
+  if (form.id === 'registerForm') { openModal(`<div class="modal-head"><h2>Registration Complete</h2><button class="modal-close" data-close-modal>${I('x')}</button></div><div class="modal-body"><div class="success-state"><div class="success-mark">${I('check')}</div><h3>Welcome to BloodBridge</h3><p>Your account has been created. Verification instructions have been sent to your email.</p></div></div>`, `<button type="button" class="btn btn-primary" data-modal-route="/login?role=donor">Continue to Login ${I('arrow','icon-sm')}</button>`); }
+  if (form.id === 'emergencyForm') { const fd = new FormData(form); openModal(`<div class="modal-head"><h2>Request Submitted</h2><button class="modal-close" data-close-modal>${I('x')}</button></div><div class="modal-body"><div class="success-state"><div class="success-mark">${I('check')}</div><h3>Emergency request is live</h3><p>BloodBridge is searching for ${fd.get('units')} units of ${fd.get('bloodType')} near ${fd.get('hospital')}. Critical facilities have been alerted.</p></div><div class="summary-note">${I('clock','icon-sm')} Estimated matching time: under 5 minutes</div></div>`, `<button type="button" class="btn btn-primary" data-modal-route="/requests">Track Request ${I('arrow','icon-sm')}</button>`); }
   if (form.id === 'scheduleForm') { closeModal(); toast('Appointment confirmed', 'Your donation appointment has been added successfully.'); }
   if (form.id === 'forgotForm') { closeModal(); toast('Reset link sent', 'Check your email for secure password reset instructions.'); }
   if (form.id === 'userForm') { closeModal(); toast('User saved', 'The BloodBridge user record has been updated.'); }
@@ -448,7 +535,20 @@ document.addEventListener('submit', (e) => {
 
 document.addEventListener('click', (e) => {
   const approve = e.target.closest('[data-verify-approve]');
-  if (approve) { const id = approve.dataset.verifyApprove; closeModal(); document.getElementById(id)?.remove(); toast('Verification approved', 'The account now has access to the verified network.'); }
+  if (approve) {
+    const id = approve.dataset.verifyApprove;
+    closeModal();
+    document.getElementById(id)?.remove();
+    toast('Verification approved', 'The account now has access to the verified network.');
+    return;
+  }
+  const decline = e.target.closest('[data-verify-decline]');
+  if (decline) {
+    const id = decline.dataset.verifyDecline;
+    closeModal();
+    document.getElementById(id)?.remove();
+    toast('Verification declined', 'The applicant was notified and can submit corrected documents.', 'error');
+  }
 });
 
 window.addEventListener('hashchange', routePage);
