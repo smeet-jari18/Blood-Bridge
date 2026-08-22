@@ -596,6 +596,10 @@
     closeModal();
     applyProfileToInterface(profile);
     toast('Profile updated', `${roleTitle(session.role)} details were saved successfully.`);
+
+    if (session.role === 'donor' && getRoute().path === '/donor/profile') {
+      routePage();
+    }
   }
 
   function removePendingPhoto() {
@@ -605,7 +609,258 @@
     toast('Photo removed', 'Save Profile to confirm this change.');
   }
 
+  function formatProfileDate(value, fallback = 'Not added') {
+    if (!value) return fallback;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return fallback;
+
+    return date.toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric'
+    });
+  }
+
+  function getDonorProfileData(profile) {
+    const account = findStoredAccount({ email: profile.email });
+    const isDemoDonor = profile.email === 'donor@bloodbridge.demo';
+    const donationHistory = Array.isArray(account?.donationHistory)
+      ? account.donationHistory
+      : isDemoDonor
+        ? [
+            { date: '2025-10-12', location: 'City General Hospital', status: 'Completed' },
+            { date: '2025-06-05', location: 'Metro Blood Center', status: 'Completed' },
+            { date: '2025-02-18', location: 'City General Hospital', status: 'Completed' },
+            { date: '2024-10-21', location: 'St. Jude Medical Center', status: 'Completed' }
+          ]
+        : [];
+
+    const donations = donationHistory.length;
+
+    return {
+      account,
+      donationHistory,
+      donations,
+      livesSaved: Number(account?.livesSaved ?? (isDemoDonor ? 12 : donations * 3)),
+      lastDonation: donationHistory[0]?.date || '',
+      memberSince: account?.createdAt || (isDemoDonor ? '2022-02-01' : ''),
+      screened: isDemoDonor || Boolean(account?.healthScreening),
+      health: account?.healthScreening || (isDemoDonor
+        ? { hemoglobin: '14.2 g/dL', bloodPressure: '118/76', pulse: '68 bpm' }
+        : { hemoglobin: '—', bloodPressure: '—', pulse: '—' })
+    };
+  }
+
+  function getDonorPreferences(email) {
+    try {
+      const allSettings = JSON.parse(localStorage.getItem('bloodbridge_user_settings')) || {};
+      const settings = allSettings[String(email || '').toLowerCase()] || {};
+      return {
+        urgentNeedAlerts: settings.role?.urgentNeedAlerts ?? true,
+        donationReminders: settings.role?.donationReminders ?? true,
+        shareAvailability: settings.role?.shareAvailability ?? true
+      };
+    } catch (error) {
+      return {
+        urgentNeedAlerts: true,
+        donationReminders: true,
+        shareAvailability: true
+      };
+    }
+  }
+
+  function dynamicInfoItem(label, value) {
+    return `
+      <div class="info-item">
+        <span>${escapeHTML(label)}</span>
+        <strong>${escapeHTML(value || 'Not added')}</strong>
+      </div>
+    `;
+  }
+
+  function donorHistoryRows(history) {
+    if (!history.length) {
+      return `
+        <tr>
+          <td colspan="3">
+            <div class="empty-state" style="padding:28px 16px">
+              ${I('drop')}
+              <h3>No donations recorded yet</h3>
+              <p>Your completed BloodBridge donations will appear here.</p>
+            </div>
+          </td>
+        </tr>
+      `;
+    }
+
+    return history.slice(0, 4).map(item => `
+      <tr>
+        <td><strong>${escapeHTML(formatProfileDate(item.date))}</strong></td>
+        <td>${escapeHTML(item.location || 'BloodBridge Center')}</td>
+        <td><span class="badge badge-green">${escapeHTML(item.status || 'Completed')}</span></td>
+      </tr>
+    `).join('');
+  }
+
+  window.profilePage = function profilePage() {
+    const session = getSession();
+    const profile = getProfile(session);
+
+    if (!session || !profile || session.role !== 'donor') {
+      return shell(
+        '<div class="card empty-state"><h3>Donor profile unavailable</h3><p>Please sign in through the Donor Portal.</p></div>',
+        '/profile',
+        'donor',
+        'Donor Profile'
+      );
+    }
+
+    const donorData = getDonorProfileData(profile);
+    const preferences = getDonorPreferences(profile.email);
+    const bloodType = profile.roleDetails.bloodType || 'Not set';
+    const memberSince = donorData.memberSince
+      ? formatProfileDate(donorData.memberSince)
+      : 'Registration date unavailable';
+    const healthStatus = donorData.screened ? 'Eligible to Donate' : 'Screening Required';
+
+    const content = `
+      ${pageHead(
+        'Donor Profile',
+        'Your registered identity, donation history, health summary, and account preferences.',
+        `<button type="button" class="btn btn-secondary" data-open-profile-editor>${I('user', 'icon-sm')} Edit Profile</button><button type="button" class="btn btn-primary" data-schedule>${I('calendar', 'icon-sm')} Schedule Donation</button>`
+      )}
+
+      <div class="profile-grid">
+        <aside class="card profile-summary">
+          <div class="profile-cover"></div>
+          <div class="profile-main">
+            <div class="profile-avatar">${escapeHTML(initials(profile.fullName))}</div>
+            <h2>${escapeHTML(profile.fullName)}</h2>
+            <p>Member since ${escapeHTML(memberSince)}</p>
+
+            <div class="profile-tags">
+              <span class="badge badge-red">${escapeHTML(bloodType)} Blood</span>
+              <span class="badge badge-green">Verified Donor</span>
+            </div>
+
+            <div class="profile-impact">
+              <div><strong>${donorData.livesSaved}</strong><span>Lives saved</span></div>
+              <div><strong>${donorData.donations}</strong><span>Donations</span></div>
+            </div>
+
+            <button type="button" class="btn btn-secondary btn-block" data-open-donor-card>
+              ${I('file', 'icon-sm')} Digital Donor Card
+            </button>
+          </div>
+        </aside>
+
+        <div class="profile-content">
+          <section class="card">
+            <div class="card-head">
+              <div><h2>Personal Information</h2><p>Details saved during Registration and Profile editing</p></div>
+              <button type="button" class="btn btn-ghost btn-sm" data-open-profile-editor>Edit</button>
+            </div>
+            <div class="card-body">
+              <div class="info-grid">
+                ${dynamicInfoItem('Full Name', profile.fullName)}
+                ${dynamicInfoItem('Date of Birth', formatProfileDate(profile.roleDetails.dateOfBirth))}
+                ${dynamicInfoItem('Email Address', profile.email)}
+                ${dynamicInfoItem('Phone Number', profile.phone)}
+                ${dynamicInfoItem('Home Address', profile.location)}
+                ${dynamicInfoItem('Last Donation', donorData.lastDonation ? formatProfileDate(donorData.lastDonation) : 'No donation recorded')}
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <div><h2>Health Summary</h2><p>${donorData.screened ? 'Latest pre-donation screening data' : 'Complete a screening at a verified donation center'}</p></div>
+              <span class="badge badge-${donorData.screened ? 'green' : 'amber'}">${donorData.screened ? 'Screening complete' : 'Not screened'}</span>
+            </div>
+            <div class="card-body">
+              <div class="health-grid">
+                <div class="health-status" style="${donorData.screened ? '' : 'background:var(--amber-soft);color:var(--amber)'}">
+                  ${I(donorData.screened ? 'check-circle' : 'alert')}
+                  <div><strong>${healthStatus}</strong><span>${donorData.screened ? 'All health requirements met' : 'Health data is not available yet'}</span></div>
+                </div>
+                <div class="health-metric"><span>Hemoglobin</span><strong>${escapeHTML(donorData.health.hemoglobin)}</strong></div>
+                <div class="health-metric"><span>Blood Pressure</span><strong>${escapeHTML(donorData.health.bloodPressure)}</strong></div>
+                <div class="health-metric"><span>Pulse</span><strong>${escapeHTML(donorData.health.pulse)}</strong></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <div><h2>Notification Preferences</h2><p>Your current Donor Settings</p></div>
+              <button type="button" class="btn btn-ghost btn-sm" data-open-role-settings>Manage Settings</button>
+            </div>
+            <div class="card-body donor-preference-summary">
+              <div><span>Urgent Need Alerts</span><strong class="badge badge-${preferences.urgentNeedAlerts ? 'green' : 'gray'}">${preferences.urgentNeedAlerts ? 'Enabled' : 'Disabled'}</strong></div>
+              <div><span>Donation Reminders</span><strong class="badge badge-${preferences.donationReminders ? 'green' : 'gray'}">${preferences.donationReminders ? 'Enabled' : 'Disabled'}</strong></div>
+              <div><span>Share Availability</span><strong class="badge badge-${preferences.shareAvailability ? 'green' : 'gray'}">${preferences.shareAvailability ? 'Enabled' : 'Disabled'}</strong></div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><div><h2>Donation History</h2><p>Completed donations linked to this account</p></div></div>
+            <div class="data-table-wrap">
+              <table class="request-table">
+                <thead><tr><th>Date</th><th>Location</th><th>Status</th></tr></thead>
+                <tbody>${donorHistoryRows(donorData.donationHistory)}</tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+    `;
+
+    return shell(content, '/profile', 'donor', 'Donor Profile');
+  };
+
+  function openDynamicDonorCard() {
+    const session = getSession();
+    const profile = getProfile(session);
+    if (!session || !profile || session.role !== 'donor') return;
+
+    const donorData = getDonorProfileData(profile);
+    const accountId = donorData.account?.id || 'DNR-DEMO-001';
+    const bloodType = profile.roleDetails.bloodType || '—';
+
+    openModal(`
+      <div class="modal-head">
+        <h2>Digital Donor Card</h2>
+        <button type="button" class="modal-close" data-close-modal>${I('x')}</button>
+      </div>
+      <div class="modal-body">
+        <div class="dynamic-donor-card">
+          <div class="dynamic-donor-card__top">
+            ${logo(true)}
+            <span class="badge badge-green">VERIFIED DONOR</span>
+          </div>
+          <div class="dynamic-donor-card__identity">
+            <div class="dynamic-donor-card__avatar ${profile.photo ? 'avatar--photo' : ''}" ${profile.photo ? `style="background-image:url('${profile.photo}')"` : ''}>${profile.photo ? '' : escapeHTML(initials(profile.fullName))}</div>
+            <div><small>DONOR NAME</small><h3>${escapeHTML(profile.fullName)}</h3><p>${escapeHTML(profile.email)}</p></div>
+          </div>
+          <div class="dynamic-donor-card__details">
+            <div><small>BLOOD TYPE</small><strong>${escapeHTML(bloodType)}</strong></div>
+            <div><small>DONOR ID</small><strong>${escapeHTML(accountId)}</strong></div>
+            <div><small>DONATIONS</small><strong>${donorData.donations}</strong></div>
+          </div>
+        </div>
+        <div class="profile-security-note" style="margin-top:14px">${I('shield', 'icon-sm')}<span>This digital card is linked to the currently signed-in verified Donor account.</span></div>
+      </div>
+    `, `<button type="button" class="btn btn-secondary" data-close-modal>Close</button>`);
+  }
+
   document.addEventListener('click', event => {
+    const donorCardButton = event.target.closest('[data-open-donor-card]');
+    if (donorCardButton) {
+      event.preventDefault();
+      openDynamicDonorCard();
+      return;
+    }
+
     const profileCard = event.target.closest('[data-open-profile-editor]');
     if (profileCard) {
       event.preventDefault();
@@ -889,6 +1144,101 @@
       font-size: 8px;
     }
 
+    .donor-preference-summary {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .donor-preference-summary > div {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px;
+      border: 1px solid var(--slate-100);
+      border-radius: 8px;
+      color: var(--slate-600);
+      font-size: 9px;
+    }
+
+    .dynamic-donor-card {
+      overflow: hidden;
+      padding: 22px;
+      border-radius: 12px;
+      color: #fff;
+      background: linear-gradient(145deg, var(--slate-900), #303e52);
+      box-shadow: var(--shadow);
+    }
+
+    .dynamic-donor-card__top,
+    .dynamic-donor-card__identity,
+    .dynamic-donor-card__details {
+      display: flex;
+      align-items: center;
+    }
+
+    .dynamic-donor-card__top {
+      justify-content: space-between;
+      gap: 15px;
+    }
+
+    .dynamic-donor-card__top .logo-image {
+      width: 165px;
+      height: 54px;
+    }
+
+    .dynamic-donor-card__identity {
+      gap: 13px;
+      margin: 25px 0 20px;
+    }
+
+    .dynamic-donor-card__avatar {
+      width: 58px;
+      height: 58px;
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      border: 3px solid rgba(255,255,255,.8);
+      border-radius: 50%;
+      color: var(--red-dark);
+      background: #f2c9cc center/cover no-repeat;
+      font-weight: 800;
+    }
+
+    .dynamic-donor-card small {
+      color: #9fabb9;
+      font-size: 7px;
+      letter-spacing: .7px;
+    }
+
+    .dynamic-donor-card__identity h3 {
+      margin: 5px 0 3px;
+      font-size: 15px;
+    }
+
+    .dynamic-donor-card__identity p {
+      margin: 0;
+      color: #aeb8c5;
+      font-size: 8px;
+    }
+
+    .dynamic-donor-card__details {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      padding-top: 16px;
+      border-top: 1px solid rgba(255,255,255,.1);
+    }
+
+    .dynamic-donor-card__details > div {
+      padding: 0 14px;
+      border-right: 1px solid rgba(255,255,255,.1);
+    }
+
+    .dynamic-donor-card__details > div:first-child { padding-left: 0; }
+    .dynamic-donor-card__details > div:last-child { border-right: 0; }
+    .dynamic-donor-card__details strong { display: block; margin-top: 6px; font-size: 13px; }
+
     @media (max-width: 680px) {
       .profile-photo-section {
         align-items: flex-start;
@@ -914,6 +1264,10 @@
 
       .profile-modal-foot .btn {
         flex: 1;
+      }
+
+      .donor-preference-summary {
+        grid-template-columns: 1fr;
       }
     }
 
@@ -947,4 +1301,10 @@
 
   configureSidebarProfileCard();
   applyProfileToInterface();
+
+  // Replace the old hard-coded Donor Profile immediately when this module
+  // loads while the profile route is already open.
+  if (getRoute().path === '/donor/profile') {
+    routePage();
+  }
 })();
