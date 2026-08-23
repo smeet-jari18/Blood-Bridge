@@ -12,7 +12,7 @@ from flask_jwt_extended import (
 )
 
 from database.database import db
-from database.models import User
+from database.models import Hospital, User
 
 
 auth_bp = Blueprint(
@@ -63,12 +63,80 @@ def validate_new_user(data, allowed_roles):
     return None
 
 
+def get_hospital_profile(user):
+    if not user or user.role != "hospital":
+        return None
+    return Hospital.query.filter_by(user_id=user.id).first()
+
+
+def user_payload(user):
+    payload = user.to_dict()
+    hospital = get_hospital_profile(user)
+
+    if hospital:
+        payload.update({
+            "hospital_id": hospital.id,
+            "facility_name": hospital.facility_name,
+            "verification_status": hospital.verification_status,
+        })
+
+    return payload
+
+
 def user_token_claims(user):
-    return {
+    claims = {
         "role": user.role,
         "email": user.email,
         "name": user.name,
     }
+    hospital = get_hospital_profile(user)
+
+    if hospital:
+        claims.update({
+            "hospital_id": hospital.id,
+            "verification_status": hospital.verification_status,
+        })
+
+    return claims
+
+
+def hospital_login_error(user):
+    """Return a login error for non-approved Hospitals, otherwise None."""
+    if user.role != "hospital":
+        return None
+
+    hospital = get_hospital_profile(user)
+
+    if not hospital:
+        return error_response(
+            "Hospital profile was not found; contact BloodBridge support",
+            403,
+            verification_status="missing",
+        )
+
+    if hospital.verification_status == "pending":
+        return error_response(
+            "Hospital verification is still pending",
+            403,
+            verification_status="pending",
+        )
+
+    if hospital.verification_status == "rejected":
+        return error_response(
+            "Hospital access request was rejected",
+            403,
+            verification_status="rejected",
+            rejection_reason=hospital.rejection_reason,
+        )
+
+    if hospital.verification_status != "approved":
+        return error_response(
+            "Hospital account is not approved",
+            403,
+            verification_status=hospital.verification_status,
+        )
+
+    return None
 
 
 def create_login_tokens(user):
@@ -120,6 +188,12 @@ def role_required(*allowed_roles):
                     current_role=user.role,
                 )
 
+            # A Hospital JWT must stop working immediately if the facility is
+            # pending, rejected, or no longer approved.
+            hospital_error = hospital_login_error(user)
+            if hospital_error:
+                return hospital_error
+
             return view_function(*args, **kwargs)
 
         return protected_view
@@ -164,7 +238,7 @@ def register():
         {
             "status": "success",
             "message": "Donor account created successfully",
-            "user": user.to_dict(),
+            "user": user_payload(user),
         }
     ), 201
 
@@ -191,6 +265,10 @@ def login():
             account_role=user.role,
         )
 
+    hospital_error = hospital_login_error(user)
+    if hospital_error:
+        return hospital_error
+
     tokens = create_login_tokens(user)
 
     return jsonify(
@@ -198,7 +276,7 @@ def login():
             "status": "success",
             "message": "Login successful",
             **tokens,
-            "user": user.to_dict(),
+            "user": user_payload(user),
         }
     ), 200
 
@@ -211,10 +289,14 @@ def get_authenticated_user():
     if not user:
         return error_response("Authenticated user was not found", 404)
 
+    hospital_error = hospital_login_error(user)
+    if hospital_error:
+        return hospital_error
+
     return jsonify(
         {
             "status": "success",
-            "user": user.to_dict(),
+            "user": user_payload(user),
         }
     ), 200
 
@@ -226,6 +308,10 @@ def refresh_access_token():
 
     if not user:
         return error_response("Authenticated user was not found", 404)
+
+    hospital_error = hospital_login_error(user)
+    if hospital_error:
+        return hospital_error
 
     access_token = create_access_token(
         identity=str(user.id),
@@ -267,7 +353,7 @@ def admin_create_user():
         {
             "status": "success",
             "message": f"{user.role.title()} account created successfully",
-            "user": user.to_dict(),
+            "user": user_payload(user),
         }
     ), 201
 
@@ -321,6 +407,6 @@ def bootstrap_first_admin():
         {
             "status": "success",
             "message": "First Administrator created successfully",
-            "user": user.to_dict(),
+            "user": user_payload(user),
         }
     ), 201

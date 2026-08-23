@@ -97,12 +97,76 @@
     );
   }
 
+  function saveBackendDonorMirror(user, donor, extra = {}) {
+    const accounts = getStoredAccounts();
+    const email = normalizeEmail(user.email);
+    const existingIndex = accounts.findIndex(account => normalizeEmail(account.email) === email);
+    const existingAccount = existingIndex >= 0 ? accounts[existingIndex] : {};
+    const mirror = {
+      id: `DNR-API-${donor.id}`,
+      backendUserId: user.id,
+      backendDonorId: donor.id,
+      backend: true,
+      role: 'donor',
+      status: 'active',
+      fullName: user.name,
+      email,
+      phone: donor.phone || extra.phone || existingAccount.phone || '',
+      location: extra.location || existingAccount.location || '',
+      bloodType: String(donor.blood_type || extra.bloodType || existingAccount.bloodType || '').replaceAll('-', '−'),
+      latitude: donor.latitude,
+      longitude: donor.longitude,
+      totalDonations: donor.total_donations || 0,
+      createdAt: donor.created_at || new Date().toISOString()
+    };
+
+    if (existingIndex >= 0) accounts[existingIndex] = { ...accounts[existingIndex], ...mirror };
+    else accounts.push(mirror);
+
+    saveStoredAccounts(accounts);
+    return mirror;
+  }
+
+  function saveBackendHospitalMirror(user, hospital) {
+    const accounts = getStoredAccounts();
+    const email = normalizeEmail(user.email);
+    const existingIndex = accounts.findIndex(account => normalizeEmail(account.email) === email);
+    const mirror = {
+      id: `HOSP-API-${hospital.id}`,
+      backendUserId: user.id,
+      backendHospitalId: hospital.id,
+      backend: true,
+      role: 'hospital',
+      status: hospital.verification_status === 'approved' ? 'active' : hospital.verification_status,
+      fullName: hospital.facility_name || user.name,
+      email,
+      phone: hospital.phone || '',
+      location: hospital.address || '',
+      licenseNumber: hospital.license_number || '',
+      contactPerson: hospital.authorized_contact || '',
+      latitude: hospital.latitude,
+      longitude: hospital.longitude,
+      verificationStatus: hospital.verification_status,
+      createdAt: hospital.created_at || new Date().toISOString()
+    };
+
+    if (existingIndex >= 0) accounts[existingIndex] = { ...accounts[existingIndex], ...mirror };
+    else accounts.push(mirror);
+
+    saveStoredAccounts(accounts);
+    return mirror;
+  }
+
   function createSession(account) {
     const session = {
       loggedIn: true,
       role: account.role,
       email: account.email,
       fullName: account.fullName,
+      authSource: account.backend ? 'backend' : 'local',
+      backendUserId: account.backendUserId || null,
+      backendDonorId: account.backendDonorId || null,
+      backendHospitalId: account.backendHospitalId || null,
       loginTime: Date.now()
     };
 
@@ -110,7 +174,7 @@
     return session;
   }
 
-  function passwordInput(id, placeholder) {
+  function passwordInput(id, placeholder, minimumLength = 6) {
     return `
       <div class="input-wrap">
         ${I('lock')}
@@ -119,7 +183,7 @@
           name="${id}"
           type="password"
           placeholder="${placeholder}"
-          minlength="6"
+          minlength="${minimumLength}"
           required
         />
         <button
@@ -199,22 +263,33 @@
           </button>
         </form>
 
-        <div class="demo-credentials">
-          <div class="demo-credentials__top">
-            <span>${I('lock', 'icon-sm')} Hackathon demo account</span>
-            <button
-              type="button"
-              class="link-red demo-fill-button"
-              data-use-demo
-              data-email="${demo.email}"
-              data-password="${demo.password}"
-            >
-              Use demo
-            </button>
+        ${selectedRole === 'admin' ? `
+          <div class="backend-auth-note">
+            ${I('shield', 'icon-sm')}
+            <div>
+              <strong>Secure Backend Authentication</strong>
+              <span>Use the Administrator email and password created in the Flask backend.</span>
+            </div>
+            <span class="badge badge-green badge-dot">JWT</span>
           </div>
-          <code>${demo.email}</code>
-          <code>Password: ${demo.password}</code>
-        </div>
+        ` : `
+          <div class="demo-credentials">
+            <div class="demo-credentials__top">
+              <span>${I('lock', 'icon-sm')} Hackathon demo account</span>
+              <button
+                type="button"
+                class="link-red demo-fill-button"
+                data-use-demo
+                data-email="${demo.email}"
+                data-password="${demo.password}"
+              >
+                Use demo
+              </button>
+            </div>
+            <code>${demo.email}</code>
+            <code>Password: ${demo.password}</code>
+          </div>
+        `}
 
         ${selectedRole === 'admin' ? `
           <div class="admin-registration-note">
@@ -261,7 +336,6 @@
                 <option>B+</option><option>B−</option>
                 <option>AB+</option><option>AB−</option>
                 <option>O+</option><option>O−</option>
-                <option>I don't know</option>
               </select>
             </div>
           </div>
@@ -291,17 +365,28 @@
             ${I('pin')}
             <input id="donorLocation" name="location" type="text" placeholder="Ahmedabad, Gujarat" required />
           </div>
+          <input id="donorLatitude" name="latitude" type="hidden" />
+          <input id="donorLongitude" name="longitude" type="hidden" />
+          <div class="donor-location-actions">
+            <button type="button" class="btn btn-secondary btn-sm" data-capture-donor-location>
+              ${I('pin', 'icon-sm')} Use Current Location
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" data-use-ahmedabad-location>
+              Use Ahmedabad Demo Location
+            </button>
+            <span id="donorLocationStatus">Coordinates are required for nearby emergency matching.</span>
+          </div>
         </div>
 
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="registerPassword">Create password</label>
-            ${passwordInput('registerPassword', 'Minimum 6 characters')}
+            ${passwordInput('registerPassword', 'Minimum 8 characters', 8)}
           </div>
 
           <div class="form-group">
             <label class="form-label" for="confirmPassword">Confirm password</label>
-            ${passwordInput('confirmPassword', 'Enter password again')}
+            ${passwordInput('confirmPassword', 'Enter password again', 8)}
           </div>
         </div>
 
@@ -385,12 +470,12 @@
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="registerPassword">Create password</label>
-            ${passwordInput('registerPassword', 'Minimum 6 characters')}
+            ${passwordInput('registerPassword', 'Minimum 8 characters', 8)}
           </div>
 
           <div class="form-group">
             <label class="form-label" for="confirmPassword">Confirm password</label>
-            ${passwordInput('confirmPassword', 'Enter password again')}
+            ${passwordInput('confirmPassword', 'Enter password again', 8)}
           </div>
         </div>
 
@@ -503,7 +588,25 @@
     setTimeout(() => input.setCustomValidity(''), 100);
   }
 
-  function handleLogin(form) {
+  function setLoginLoading(form, loading) {
+    const button = form.querySelector('button[type="submit"]');
+    if (!button) return;
+
+    if (loading) {
+      button.dataset.originalContent = button.innerHTML;
+      button.disabled = true;
+      button.innerHTML = `${I('clock', 'icon-sm')} Connecting securely...`;
+      return;
+    }
+
+    button.disabled = false;
+    if (button.dataset.originalContent) {
+      button.innerHTML = button.dataset.originalContent;
+      delete button.dataset.originalContent;
+    }
+  }
+
+  async function handleLogin(form) {
     if (!form.checkValidity()) {
       form.reportValidity();
       return;
@@ -512,7 +615,147 @@
     const role = form.dataset.roleValue;
     const email = normalizeEmail(form.elements.email.value);
     const password = form.elements.loginPassword.value;
-    const account = findAccount(email);
+
+    // Admin authentication now uses the real Flask backend and JWT tokens.
+    if (role === 'admin') {
+      if (!window.BloodBridgeAPI) {
+        toast('API client missing', 'Check that api.js is loaded before auth.js.', 'error');
+        return;
+      }
+
+      setLoginLoading(form, true);
+
+      try {
+        const response = await window.BloodBridgeAPI.login(email, password, 'admin');
+        const backendUser = response.user;
+
+        createSession({
+          role: backendUser.role,
+          email: backendUser.email,
+          fullName: backendUser.name,
+          status: 'active',
+          backend: true,
+          backendUserId: backendUser.id
+        });
+
+        toast('Backend login successful', 'JWT verified. Opening the Admin Portal...');
+        setTimeout(() => navigate(dashboardByRole.admin), 350);
+      } catch (error) {
+        const message = error.status === 0
+          ? 'Cannot reach the Flask backend. Keep python app.py running.'
+          : error.message;
+        toast('Admin login failed', message, 'error');
+      } finally {
+        setLoginLoading(form, false);
+      }
+
+      return;
+    }
+
+    const existingLocalAccount = findAccount(email);
+    const useLocalDonorDemo = role === 'donor' && (
+      email.endsWith('@bloodbridge.demo') ||
+      (existingLocalAccount && !existingLocalAccount.backend && existingLocalAccount.password === password)
+    );
+
+    // Real Donor accounts now authenticate through Flask and load their
+    // protected Donor profile using the JWT access token.
+    if (role === 'donor' && !useLocalDonorDemo) {
+      if (!window.BloodBridgeAPI) {
+        toast('API client missing', 'Check that api.js is loaded before auth.js.', 'error');
+        return;
+      }
+
+      setLoginLoading(form, true);
+
+      try {
+        const response = await window.BloodBridgeAPI.login(email, password, 'donor');
+        const donorResponse = await window.BloodBridgeAPI.getMyDonorProfile();
+        const mirror = saveBackendDonorMirror(response.user, donorResponse.donor);
+
+        createSession({
+          ...mirror,
+          backend: true,
+          backendUserId: response.user.id
+        });
+
+        toast('Donor backend login successful', 'JWT verified. Opening your Donor Portal...');
+        setTimeout(() => navigate(dashboardByRole.donor), 350);
+      } catch (error) {
+        window.BloodBridgeAPI.clearAuthentication();
+        let message = error.status === 0
+          ? 'Cannot reach the Flask backend. Keep python app.py running.'
+          : error.message;
+
+        if (error.status === 404 && /profile/i.test(error.message || '')) {
+          message = 'Your login account exists, but profile setup is incomplete. Open Create Donor Account and submit the same email/password with your Donor details.';
+        }
+
+        toast('Donor login failed', message, 'error');
+      } finally {
+        setLoginLoading(form, false);
+      }
+
+      return;
+    }
+
+    const useLocalHospitalDemo = role === 'hospital' && (
+      email.endsWith('@bloodbridge.demo') ||
+      (existingLocalAccount && !existingLocalAccount.backend && existingLocalAccount.password === password)
+    );
+
+    // Real Hospital accounts authenticate through Flask. Pending and rejected
+    // facilities are blocked by the backend before a JWT is issued.
+    if (role === 'hospital' && !useLocalHospitalDemo) {
+      if (!window.BloodBridgeAPI) {
+        toast('API client missing', 'Check that api.js is loaded before auth.js.', 'error');
+        return;
+      }
+
+      setLoginLoading(form, true);
+
+      try {
+        const response = await window.BloodBridgeAPI.login(email, password, 'hospital');
+        const hospitalResponse = await window.BloodBridgeAPI.getMyHospitalProfile();
+        const mirror = saveBackendHospitalMirror(response.user, hospitalResponse.hospital);
+
+        createSession({
+          ...mirror,
+          backend: true,
+          backendUserId: response.user.id,
+          backendHospitalId: hospitalResponse.hospital.id
+        });
+
+        toast('Hospital backend login successful', 'Verification confirmed. Opening the Hospital Portal...');
+        setTimeout(() => navigate(dashboardByRole.hospital), 350);
+      } catch (error) {
+        window.BloodBridgeAPI.clearAuthentication();
+        let message = error.status === 0
+          ? 'Cannot reach the Flask backend. Keep python app.py running.'
+          : error.message;
+
+        if (error.data?.verification_status === 'pending') {
+          message = 'Your Hospital access request is still waiting for Admin approval.';
+        }
+
+        if (error.data?.verification_status === 'rejected') {
+          message = error.data.rejection_reason
+            ? `Hospital request rejected: ${error.data.rejection_reason}`
+            : 'Your Hospital access request was rejected by an Admin.';
+        }
+
+        toast('Hospital login failed', message, 'error');
+      } finally {
+        setLoginLoading(form, false);
+      }
+
+      return;
+    }
+
+    // Built-in demos and legacy local accounts remain available for the
+    // hackathon while real accounts use the Flask backend.
+    window.BloodBridgeAPI?.clearAuthentication();
+    const account = existingLocalAccount;
 
     if (!account || account.password !== password) {
       toast('Login failed', 'Email address or password is incorrect.', 'error');
@@ -544,11 +787,10 @@
 
     createSession(account);
     toast('Secure login successful', `Opening the ${role} portal...`);
-
     setTimeout(() => navigate(dashboardByRole[role]), 450);
   }
 
-  function handleRegistration(form) {
+  async function handleRegistration(form) {
     if (!form.checkValidity()) {
       form.reportValidity();
       return;
@@ -562,6 +804,186 @@
 
     if (password !== confirmPassword) {
       showFieldError(form.elements.confirmPassword, 'Passwords do not match.');
+      return;
+    }
+
+    if (registrationType === 'donor') {
+      const latitude = Number(formData.get('latitude'));
+      const longitude = Number(formData.get('longitude'));
+
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || (!latitude && !longitude)) {
+        toast(
+          'Location coordinates required',
+          'Click Use Current Location or Use Ahmedabad Demo Location before creating the Donor account.',
+          'error'
+        );
+        document.querySelector('[data-capture-donor-location]')?.focus();
+        return;
+      }
+
+      if (!window.BloodBridgeAPI) {
+        toast('API client missing', 'Check that api.js is loaded before auth.js.', 'error');
+        return;
+      }
+
+      const registrationData = {
+        fullName: String(formData.get('fullName') || '').trim(),
+        email,
+        password,
+        phone: String(formData.get('phone') || '').trim(),
+        location: String(formData.get('location') || '').trim(),
+        bloodType: String(formData.get('bloodType') || ''),
+        latitude,
+        longitude
+      };
+
+      setLoginLoading(form, true);
+
+      try {
+        let loginResponse;
+
+        try {
+          await window.BloodBridgeAPI.registerDonor({
+            name: registrationData.fullName,
+            email: registrationData.email,
+            password: registrationData.password
+          });
+        } catch (registrationError) {
+          // Recovery flow: Auth User may exist while its Donor profile was not
+          // created because an earlier setup attempt stopped midway.
+          if (registrationError.status !== 409) throw registrationError;
+
+          loginResponse = await window.BloodBridgeAPI.login(
+            registrationData.email,
+            registrationData.password,
+            'donor'
+          );
+
+          try {
+            await window.BloodBridgeAPI.getMyDonorProfile();
+            window.BloodBridgeAPI.logout();
+            toast(
+              'Donor account already complete',
+              'This email already has a Donor profile. Please use the Login page.',
+              'error'
+            );
+            return;
+          } catch (profileCheckError) {
+            if (profileCheckError.status !== 404) throw profileCheckError;
+            // HTTP 404 here means the User exists but profile setup is missing.
+            // Continue below and create only the missing Donor profile.
+          }
+        }
+
+        if (!loginResponse) {
+          loginResponse = await window.BloodBridgeAPI.login(
+            registrationData.email,
+            registrationData.password,
+            'donor'
+          );
+        }
+
+        const profileResponse = await window.BloodBridgeAPI.registerDonorProfile({
+          name: registrationData.fullName,
+          phone: registrationData.phone,
+          bloodType: registrationData.bloodType,
+          latitude: registrationData.latitude,
+          longitude: registrationData.longitude,
+          optedInForAlerts: true
+        });
+
+        saveBackendDonorMirror(
+          loginResponse.user,
+          profileResponse.donor,
+          registrationData
+        );
+
+        // Registration is complete, but require an explicit login next.
+        window.BloodBridgeAPI.logout();
+
+        openModal(
+          `
+            <div class="modal-head">
+              <h2>Backend Registration Complete</h2>
+              <button class="modal-close" data-close-modal>${I('x')}</button>
+            </div>
+            <div class="modal-body">
+              <div class="success-state">
+                <div class="success-mark">${I('check')}</div>
+                <h3>Welcome to BloodBridge</h3>
+                <p>Your Donor account and secure backend profile are ready. Continue to login with your new credentials.</p>
+              </div>
+              <div class="backend-registration-summary">
+                <span>${I('shield', 'icon-sm')} Saved securely in Flask + SQLite</span>
+                <span>${I('pin', 'icon-sm')} Emergency matching location configured</span>
+              </div>
+            </div>
+          `,
+          `<button type="button" class="btn btn-primary" data-modal-route="/login?role=donor">Continue to Donor Login ${I('arrow', 'icon-sm')}</button>`
+        );
+      } catch (error) {
+        window.BloodBridgeAPI.clearAuthentication();
+        const message = error.status === 0
+          ? 'Cannot reach the Flask backend. Keep python app.py running.'
+          : error.message;
+        toast('Donor registration failed', message, 'error');
+      } finally {
+        setLoginLoading(form, false);
+      }
+
+      return;
+    }
+
+    if (registrationType === 'hospital') {
+      if (!window.BloodBridgeAPI) {
+        toast('API client missing', 'Check that api.js is loaded before auth.js.', 'error');
+        return;
+      }
+
+      const hospitalData = {
+        facilityName: String(formData.get('fullName') || '').trim(),
+        licenseNumber: String(formData.get('licenseNumber') || '').trim(),
+        authorizedContact: String(formData.get('contactPerson') || '').trim(),
+        phone: String(formData.get('phone') || '').trim(),
+        address: String(formData.get('location') || '').trim(),
+        email,
+        password
+      };
+
+      setLoginLoading(form, true);
+
+      try {
+        const response = await window.BloodBridgeAPI.requestHospitalAccess(hospitalData);
+
+        openModal(
+          `
+            <div class="modal-head">
+              <h2>Hospital Request Saved</h2>
+              <button class="modal-close" data-close-modal>${I('x')}</button>
+            </div>
+            <div class="modal-body">
+              <div class="success-state">
+                <div class="success-mark">${I('check')}</div>
+                <h3>Admin verification is pending</h3>
+                <p>Your Hospital and licence details are now saved in the Flask database. Login will activate after an Admin approves this request.</p>
+              </div>
+              <div class="backend-registration-summary">
+                <span>${I('shield', 'icon-sm')} Backend request ID: HOSP-${response.hospital.id}</span>
+                <span>${I('clock', 'icon-sm')} Status: Pending Verification</span>
+              </div>
+            </div>
+          `,
+          `<button type="button" class="btn btn-primary" data-modal-route="/login?role=hospital">Return to Hospital Login ${I('arrow', 'icon-sm')}</button>`
+        );
+      } catch (error) {
+        const message = error.status === 0
+          ? 'Cannot reach the Flask backend. Keep python app.py running.'
+          : error.message;
+        toast('Hospital request failed', message, 'error');
+      } finally {
+        setLoginLoading(form, false);
+      }
+
       return;
     }
 
@@ -629,6 +1051,68 @@
     );
   }
 
+  function setDonorCoordinates(latitude, longitude, message) {
+    const latitudeInput = document.getElementById('donorLatitude');
+    const longitudeInput = document.getElementById('donorLongitude');
+    const status = document.getElementById('donorLocationStatus');
+
+    if (!latitudeInput || !longitudeInput) return;
+
+    latitudeInput.value = Number(latitude).toFixed(6);
+    longitudeInput.value = Number(longitude).toFixed(6);
+
+    if (status) {
+      status.textContent = message;
+      status.classList.add('location-ready');
+    }
+  }
+
+  function captureCurrentLocation(button) {
+    if (!navigator.geolocation) {
+      toast('Location unavailable', 'This browser does not support location access.', 'error');
+      return;
+    }
+
+    const originalContent = button.innerHTML;
+    button.disabled = true;
+    button.innerHTML = `${I('clock', 'icon-sm')} Detecting...`;
+
+    navigator.geolocation.getCurrentPosition(
+      position => {
+        setDonorCoordinates(
+          position.coords.latitude,
+          position.coords.longitude,
+          `Current location captured (accuracy about ${Math.round(position.coords.accuracy)} m).`
+        );
+        button.disabled = false;
+        button.innerHTML = originalContent;
+        toast('Location captured', 'Nearby emergency matching is now configured.');
+      },
+      error => {
+        button.disabled = false;
+        button.innerHTML = originalContent;
+        toast(
+          'Location permission needed',
+          error.code === 1
+            ? 'Allow location access, or use the Ahmedabad Demo Location button.'
+            : 'Location could not be detected. Try again or use the demo location.',
+          'error'
+        );
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 12000,
+        maximumAge: 300000
+      }
+    );
+  }
+
+  document.addEventListener('click', event => {
+    if (event.target.closest('[data-portal-logout]')) {
+      window.BloodBridgeAPI?.logout();
+    }
+  }, true);
+
   document.addEventListener('submit', event => {
     const form = event.target;
 
@@ -647,6 +1131,25 @@
   }, true);
 
   document.addEventListener('click', event => {
+    const locationButton = event.target.closest('[data-capture-donor-location]');
+    if (locationButton) {
+      event.preventDefault();
+      captureCurrentLocation(locationButton);
+      return;
+    }
+
+    const demoLocationButton = event.target.closest('[data-use-ahmedabad-location]');
+    if (demoLocationButton) {
+      event.preventDefault();
+      setDonorCoordinates(
+        23.022505,
+        72.571365,
+        'Ahmedabad demo coordinates selected for hackathon testing.'
+      );
+      toast('Demo location selected', 'Ahmedabad coordinates will be used for nearby matching.');
+      return;
+    }
+
     const registrationTypeButton = event.target.closest('[data-register-type]');
     if (registrationTypeButton) {
       event.preventDefault();
@@ -719,6 +1222,83 @@
       font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
       font-size: 10px;
       line-height: 1.65;
+    }
+
+    .backend-auth-note {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 18px;
+      padding: 12px 13px;
+      border: 1px solid #cfe0f5;
+      border-radius: 8px;
+      color: var(--blue);
+      background: var(--blue-soft);
+    }
+
+    .backend-auth-note > .icon {
+      width: 18px;
+      height: 18px;
+      flex: 0 0 auto;
+    }
+
+    .backend-auth-note > div {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .backend-auth-note strong,
+    .backend-auth-note span {
+      display: block;
+    }
+
+    .backend-auth-note strong {
+      font-size: 10px;
+    }
+
+    .backend-auth-note div span {
+      margin-top: 3px;
+      color: #52759b;
+      font-size: 8px;
+      line-height: 1.45;
+    }
+
+    .donor-location-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .donor-location-actions > span {
+      width: 100%;
+      color: var(--slate-500);
+      font-size: 8px;
+      line-height: 1.45;
+    }
+
+    .donor-location-actions > span.location-ready {
+      color: var(--green);
+      font-weight: 650;
+    }
+
+    .backend-registration-summary {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    .backend-registration-summary span {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 10px;
+      border-radius: 7px;
+      color: var(--green);
+      background: var(--green-soft);
+      font-size: 8px;
     }
 
     .admin-registration-note,
@@ -814,7 +1394,8 @@
         grid-template-columns: 1fr;
       }
 
-      .registration-type-switch {
+      .registration-type-switch,
+      .backend-registration-summary {
         grid-template-columns: 1fr;
       }
     }

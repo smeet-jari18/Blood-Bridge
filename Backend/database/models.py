@@ -86,6 +86,137 @@ class BloodBank(db.Model):
             "created_at": self.created_at.isoformat()
         }
 
+class Hospital(db.Model):
+    __tablename__ = "hospitals"
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id"),
+        unique=True,
+        nullable=False,
+        index=True
+    )
+
+    facility_name = db.Column(
+        db.String(150),
+        nullable=False
+    )
+
+    license_number = db.Column(
+        db.String(100),
+        unique=True,
+        nullable=False,
+        index=True
+    )
+
+    authorized_contact = db.Column(
+        db.String(100),
+        nullable=False
+    )
+
+    phone = db.Column(
+        db.String(20),
+        nullable=False
+    )
+
+    address = db.Column(
+        db.String(255),
+        nullable=False
+    )
+
+    latitude = db.Column(db.Float, nullable=True)
+    longitude = db.Column(db.Float, nullable=True)
+
+    verification_status = db.Column(
+        db.String(20),
+        default="pending",
+        nullable=False,
+        index=True
+    )
+
+    verified_by = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id"),
+        nullable=True
+    )
+
+    verified_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    rejection_reason = db.Column(
+        db.String(255),
+        nullable=True
+    )
+
+    created_at = db.Column(
+        db.DateTime,
+        default=datetime.utcnow,
+        nullable=False
+    )
+
+    updated_at = db.Column(
+        db.DateTime,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+        nullable=False
+    )
+
+    user = db.relationship(
+        "User",
+        foreign_keys=[user_id],
+        backref=db.backref(
+            "hospital_profile",
+            uselist=False,
+            lazy=True
+        )
+    )
+
+    verifier = db.relationship(
+        "User",
+        foreign_keys=[verified_by],
+        backref=db.backref(
+            "verified_hospitals",
+            lazy=True
+        )
+    )
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "facility_name": self.facility_name,
+            "email": self.user.email if self.user else None,
+            "license_number": self.license_number,
+            "authorized_contact": self.authorized_contact,
+            "phone": self.phone,
+            "address": self.address,
+            "latitude": self.latitude,
+            "longitude": self.longitude,
+            "verification_status": self.verification_status,
+            "verified_by": self.verified_by,
+            "verified_at": (
+                self.verified_at.isoformat()
+                if self.verified_at
+                else None
+            ),
+            "rejection_reason": self.rejection_reason,
+            "created_at": (
+                self.created_at.isoformat()
+                if self.created_at
+                else None
+            ),
+            "updated_at": (
+                self.updated_at.isoformat()
+                if self.updated_at
+                else None
+            )
+        }
+
+
 class Stock(db.Model):
     __tablename__ = "stock"
 

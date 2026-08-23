@@ -221,6 +221,160 @@
     });
   }
 
+  async function registerDonorProfile({
+    name,
+    phone,
+    bloodType,
+    latitude,
+    longitude,
+    lastDonationDate = null,
+    optedInForAlerts = true
+  }) {
+    return request('/donors/register', {
+      method: 'POST',
+      auth: true,
+      body: {
+        name,
+        phone,
+        blood_type: String(bloodType || '').replaceAll('−', '-'),
+        latitude: Number(latitude),
+        longitude: Number(longitude),
+        last_donation_date: lastDonationDate || null,
+        opted_in_for_alerts: Boolean(optedInForAlerts)
+      }
+    });
+  }
+
+  async function getMyDonorProfile() {
+    return request('/donors/me', {
+      auth: true
+    });
+  }
+
+  async function getDonorProfile(donorId) {
+    return request(`/donors/${Number(donorId)}`, {
+      auth: true
+    });
+  }
+
+  async function updateDonorProfile(donorId, changes) {
+    const body = { ...changes };
+
+    if (body.bloodType !== undefined) {
+      body.blood_type = String(body.bloodType).replaceAll('−', '-');
+      delete body.bloodType;
+    }
+
+    if (body.optedInForAlerts !== undefined) {
+      body.opted_in_for_alerts = Boolean(body.optedInForAlerts);
+      delete body.optedInForAlerts;
+    }
+
+    return request(`/donors/${Number(donorId)}`, {
+      method: 'PUT',
+      auth: true,
+      body
+    });
+  }
+
+  async function getDonorDashboard(donorId) {
+    return request(`/donors/${Number(donorId)}/dashboard`, {
+      auth: true
+    });
+  }
+
+  async function listDonors() {
+    return request('/donors', {
+      auth: true
+    });
+  }
+
+  async function logDonation(donorId, donationDate = null) {
+    return request(`/donors/${Number(donorId)}/donations`, {
+      method: 'POST',
+      auth: true,
+      body: {
+        donation_date: donationDate || new Date().toISOString().slice(0, 10)
+      }
+    });
+  }
+
+  async function requestHospitalAccess({
+    facilityName,
+    licenseNumber,
+    authorizedContact,
+    phone,
+    address,
+    email,
+    password,
+    latitude = null,
+    longitude = null
+  }) {
+    return request('/hospitals/request-access', {
+      method: 'POST',
+      body: {
+        facility_name: facilityName,
+        license_number: licenseNumber,
+        authorized_contact: authorizedContact,
+        phone,
+        address,
+        email: String(email || '').trim().toLowerCase(),
+        password,
+        latitude,
+        longitude
+      }
+    });
+  }
+
+  async function getMyHospitalProfile() {
+    return request('/hospitals/me', {
+      auth: true
+    });
+  }
+
+  async function listHospitals(status = '') {
+    const query = status ? `?status=${encodeURIComponent(status)}` : '';
+    return request(`/hospitals${query}`, {
+      auth: true
+    });
+  }
+
+  async function listPendingHospitals() {
+    return request('/hospitals/pending', {
+      auth: true
+    });
+  }
+
+  async function getHospitalProfile(hospitalId) {
+    return request(`/hospitals/${Number(hospitalId)}`, {
+      auth: true
+    });
+  }
+
+  async function approveHospital(hospitalId) {
+    return request(`/hospitals/${Number(hospitalId)}/approve`, {
+      method: 'POST',
+      auth: true,
+      body: {}
+    });
+  }
+
+  async function rejectHospital(hospitalId, reason) {
+    return request(`/hospitals/${Number(hospitalId)}/reject`, {
+      method: 'POST',
+      auth: true,
+      body: { reason }
+    });
+  }
+
+  async function updateHospitalProfile(hospitalId, changes) {
+    return request(`/hospitals/${Number(hospitalId)}`, {
+      method: 'PUT',
+      auth: true,
+      body: changes
+    });
+  }
+
   async function me() {
     const data = await request('/auth/me', {
       auth: true
@@ -271,6 +425,21 @@
     health,
     login,
     registerDonor,
+    registerDonorProfile,
+    getMyDonorProfile,
+    getDonorProfile,
+    updateDonorProfile,
+    getDonorDashboard,
+    listDonors,
+    logDonation,
+    requestHospitalAccess,
+    getMyHospitalProfile,
+    listHospitals,
+    listPendingHospitals,
+    getHospitalProfile,
+    approveHospital,
+    rejectHospital,
+    updateHospitalProfile,
     me,
     refreshAccessToken,
     adminCreateUser,

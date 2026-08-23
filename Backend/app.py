@@ -16,6 +16,7 @@ from database.models import (
     DonorAlert,
     DonorResponse,
     EmergencyRequest,
+    Hospital,
     Prediction,
     Stock,
     User,
@@ -37,6 +38,7 @@ from routes.emergency_requests import (
     get_request_status,
     match_request_to_bank,
 )
+from routes.hospitals import hospital_bp
 from routes.matching import matching_bp
 from routes.predictions import prediction_bp
 
@@ -115,6 +117,7 @@ db.init_app(app)
 
 app.register_blueprint(auth_bp)
 app.register_blueprint(donor_bp)
+app.register_blueprint(hospital_bp)
 app.register_blueprint(blood_bank_bp)
 app.register_blueprint(matching_bp)
 app.register_blueprint(emergency_request_bp)

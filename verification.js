@@ -1,22 +1,23 @@
 /*
-  BloodBridge — Admin Hospital Verification
-  ------------------------------------------
-  Load this file after portal.js.
+  BloodBridge — Backend Hospital Verification Queue
+  -------------------------------------------------
+  Uses Flask APIs instead of localStorage:
+  - GET  /api/hospitals
+  - POST /api/hospitals/:id/approve
+  - POST /api/hospitals/:id/reject
 
-  Features:
-  - Shows hospital access requests stored by auth.js
-  - Admin can review complete facility information
-  - Approve activates Hospital login
-  - Decline marks the request as rejected
-  - Pending/Approved/Declined filters
-  - Search and dynamic verification counts
+  Requires a Backend Admin JWT from api.js.
 */
 
 (() => {
   'use strict';
 
-  const ACCOUNTS_KEY = 'bloodbridge_accounts';
-  const VERIFICATION_LOG_KEY = 'bloodbridge_verification_log';
+  const SESSION_KEY = 'bloodbridge_session';
+  let hospitalCache = [];
+  let activeFilter = 'pending';
+  let searchValue = '';
+  let pollingTimer = null;
+  let loading = false;
 
   function escapeHTML(value) {
     return String(value ?? '')
@@ -27,52 +28,17 @@
       .replaceAll("'", '&#039;');
   }
 
-  function readAccounts() {
+  function getSession() {
     try {
-      const accounts = JSON.parse(localStorage.getItem(ACCOUNTS_KEY));
-      return Array.isArray(accounts) ? accounts : [];
+      const session = JSON.parse(sessionStorage.getItem(SESSION_KEY));
+      return session && session.loggedIn ? session : null;
     } catch (error) {
-      return [];
+      return null;
     }
-  }
-
-  function saveAccounts(accounts) {
-    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
-  }
-
-  function readVerificationLog() {
-    try {
-      const log = JSON.parse(localStorage.getItem(VERIFICATION_LOG_KEY));
-      return Array.isArray(log) ? log : [];
-    } catch (error) {
-      return [];
-    }
-  }
-
-  function saveVerificationLog(log) {
-    localStorage.setItem(VERIFICATION_LOG_KEY, JSON.stringify(log));
-  }
-
-  function getHospitalAccounts() {
-    return readAccounts()
-      .filter(account => account.role === 'hospital')
-      .sort((first, second) => {
-        const firstDate = new Date(first.createdAt || 0).getTime();
-        const secondDate = new Date(second.createdAt || 0).getTime();
-        return secondDate - firstDate;
-      });
-  }
-
-  function findHospital(email) {
-    const normalizedEmail = String(email || '').trim().toLowerCase();
-    return readAccounts().find(
-      account =>
-        account.role === 'hospital' &&
-        String(account.email || '').trim().toLowerCase() === normalizedEmail
-    );
   }
 
   function formatDate(value) {
+    if (!value) return 'Not available';
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return 'Not available';
 
@@ -86,529 +52,467 @@
   }
 
   function hoursWaiting(value) {
-    const submittedAt = new Date(value).getTime();
-    if (!submittedAt) return 0;
-    return Math.max(0, Math.floor((Date.now() - submittedAt) / 3600000));
+    const time = new Date(value).getTime();
+    if (!time) return 0;
+    return Math.max(0, Math.floor((Date.now() - time) / 3600000));
   }
 
   function waitingLabel(value) {
     const hours = hoursWaiting(value);
-
     if (hours < 1) return 'Submitted just now';
     if (hours < 24) return `${hours}h waiting`;
-
-    const days = Math.floor(hours / 24);
-    return `${days}d waiting`;
+    return `${Math.floor(hours / 24)}d waiting`;
   }
 
-  function statusDetails(status) {
+  function statusInfo(status) {
     const statuses = {
-      pending: {
-        label: 'Pending Verification',
-        badge: 'amber'
-      },
-      active: {
-        label: 'Approved',
-        badge: 'green'
-      },
-      rejected: {
-        label: 'Declined',
-        badge: 'red'
-      }
+      pending: { label: 'Pending Verification', badge: 'amber' },
+      approved: { label: 'Approved', badge: 'green' },
+      rejected: { label: 'Rejected', badge: 'red' }
     };
-
     return statuses[status] || statuses.pending;
   }
 
-  function encodedEmail(email) {
-    return encodeURIComponent(String(email || '').trim().toLowerCase());
-  }
-
-  function decodedEmail(email) {
-    try {
-      return decodeURIComponent(email);
-    } catch (error) {
-      return email;
-    }
-  }
-
-  function updateAdminNavCount(pendingCount) {
-    const verificationNavigation = navSets.admin.find(
-      navigationItem => navigationItem[2] === '/admin/verification'
-    );
-
-    if (verificationNavigation) {
-      verificationNavigation[3] = pendingCount > 0 ? String(pendingCount) : undefined;
-    }
-
-    const visibleCount = document.querySelector(
-      '.nav-item[href="#/admin/verification"] .nav-count'
-    );
-
-    if (visibleCount) {
-      if (pendingCount > 0) visibleCount.textContent = pendingCount;
-      else visibleCount.remove();
-    }
-  }
-
-  function verificationStats(accounts) {
-    const pending = accounts.filter(account => account.status === 'pending');
-    const approved = accounts.filter(account => account.status === 'active');
-    const declined = accounts.filter(account => account.status === 'rejected');
-    const delayed = pending.filter(account => hoursWaiting(account.createdAt) >= 48);
-
+  function verificationStats() {
     return {
-      pending: pending.length,
-      approved: approved.length,
-      declined: declined.length,
-      delayed: delayed.length
+      total: hospitalCache.length,
+      pending: hospitalCache.filter(item => item.verification_status === 'pending').length,
+      approved: hospitalCache.filter(item => item.verification_status === 'approved').length,
+      rejected: hospitalCache.filter(item => item.verification_status === 'rejected').length,
+      delayed: hospitalCache.filter(item =>
+        item.verification_status === 'pending' && hoursWaiting(item.created_at) >= 48
+      ).length
     };
   }
 
-  function verificationRow(account) {
-    const status = statusDetails(account.status);
-    const initials = String(account.fullName || 'Hospital')
+  function setText(id, value) {
+    const element = document.getElementById(id);
+    if (element) element.textContent = value;
+  }
+
+  function updateStats() {
+    const stats = verificationStats();
+    setText('backendPendingCount', stats.pending);
+    setText('backendDelayedCount', stats.delayed);
+    setText('backendApprovedCount', stats.approved);
+    setText('backendRejectedCount', stats.rejected);
+
+    document.querySelectorAll('[data-backend-verification-filter]').forEach(button => {
+      const filter = button.dataset.backendVerificationFilter;
+      const count = filter === 'all' ? stats.total : stats[filter] || 0;
+      const label = filter === 'all'
+        ? 'All'
+        : filter.charAt(0).toUpperCase() + filter.slice(1);
+      button.textContent = `${label} (${count})`;
+    });
+
+    const navItem = navSets.admin?.find(item => item[2] === '/admin/verification');
+    if (navItem) navItem[3] = stats.pending ? String(stats.pending) : undefined;
+
+    const visibleNavCount = document.querySelector(
+      '.nav-item[href="#/admin/verification"] .nav-count'
+    );
+
+    if (visibleNavCount) {
+      if (stats.pending) visibleNavCount.textContent = stats.pending;
+      else visibleNavCount.remove();
+    }
+  }
+
+  function hospitalRow(hospital) {
+    const status = statusInfo(hospital.verification_status);
+    const search = `${hospital.facility_name} ${hospital.email} ${hospital.license_number} ${hospital.address}`.toLowerCase();
+    const initials = String(hospital.facility_name || 'Hospital')
       .split(/\s+/)
       .filter(Boolean)
       .slice(0, 2)
       .map(part => part[0].toUpperCase())
       .join('');
-    const emailValue = encodedEmail(account.email);
-    const rowStatus = account.status === 'active' ? 'approved' : account.status;
 
     return `
       <tr
-        data-verification-row
-        data-status="${escapeHTML(rowStatus)}"
-        data-search="${escapeHTML(`${account.fullName} ${account.email} ${account.licenseNumber} ${account.location}`.toLowerCase())}"
-        style="${rowStatus === 'pending' ? '' : 'display:none'}"
+        data-backend-hospital-row
+        data-status="${escapeHTML(hospital.verification_status)}"
+        data-search="${escapeHTML(search)}"
       >
         <td>
           <div class="table-person">
             <div class="avatar">${escapeHTML(initials || 'H')}</div>
             <div>
-              <strong>${escapeHTML(account.fullName || 'Unnamed Facility')}</strong>
-              <span>${escapeHTML(account.id || 'Hospital request')}</span>
+              <strong>${escapeHTML(hospital.facility_name)}</strong>
+              <span>HOSP-API-${hospital.id}</span>
             </div>
           </div>
         </td>
         <td>
-          <strong style="display:block;color:var(--slate-800);font-size:10px;margin-bottom:4px">
-            ${escapeHTML(account.email)}
-          </strong>
-          <span class="muted">${escapeHTML(account.phone || 'No phone')}</span>
+          <strong class="backend-hospital-email">${escapeHTML(hospital.email)}</strong>
+          <span class="backend-hospital-phone">${escapeHTML(hospital.phone)}</span>
         </td>
         <td>
-          ${escapeHTML(formatDate(account.createdAt))}
+          ${escapeHTML(formatDate(hospital.created_at))}
           <br />
-          <span class="${hoursWaiting(account.createdAt) >= 48 ? 'text-red' : 'muted'}">
-            ${escapeHTML(waitingLabel(account.createdAt))}
+          <span class="${hoursWaiting(hospital.created_at) >= 48 && hospital.verification_status === 'pending' ? 'text-red' : 'muted'}">
+            ${escapeHTML(waitingLabel(hospital.created_at))}
           </span>
         </td>
         <td>
-          <strong style="display:block;color:var(--slate-800);font-size:10px;margin-bottom:4px">
-            ${escapeHTML(account.licenseNumber || 'Not provided')}
-          </strong>
-          <span class="muted">${escapeHTML(account.location || 'Location unavailable')}</span>
+          <strong class="backend-hospital-email">${escapeHTML(hospital.license_number)}</strong>
+          <span class="backend-hospital-phone">${escapeHTML(hospital.address)}</span>
         </td>
-        <td>
-          <span class="badge badge-${status.badge} badge-dot">${status.label}</span>
-        </td>
+        <td><span class="badge badge-${status.badge} badge-dot">${status.label}</span></td>
         <td>
           <button
             type="button"
-            class="btn ${account.status === 'pending' ? 'btn-primary' : 'btn-secondary'} btn-sm"
-            data-review-hospital="${emailValue}"
+            class="btn ${hospital.verification_status === 'pending' ? 'btn-primary' : 'btn-secondary'} btn-sm"
+            data-backend-hospital-review="${hospital.id}"
           >
-            ${account.status === 'pending' ? 'Review' : 'View Details'}
+            ${hospital.verification_status === 'pending' ? 'Review' : 'View Details'}
           </button>
         </td>
       </tr>
     `;
   }
 
-  function emptyVerificationRow() {
-    return `
-      <tr id="verificationEmptyRow">
+  function visibleHospitals() {
+    return hospitalCache.filter(hospital => {
+      const statusMatches = activeFilter === 'all' || hospital.verification_status === activeFilter;
+      const searchable = `${hospital.facility_name} ${hospital.email} ${hospital.license_number} ${hospital.address}`.toLowerCase();
+      const searchMatches = !searchValue || searchable.includes(searchValue);
+      return statusMatches && searchMatches;
+    });
+  }
+
+  function renderTable() {
+    const body = document.getElementById('backendVerificationBody');
+    if (!body) return;
+
+    const hospitals = visibleHospitals();
+
+    if (!hospitals.length) {
+      body.innerHTML = `
+        <tr>
+          <td colspan="6">
+            <div class="empty-state" style="padding:44px 20px">
+              ${I(activeFilter === 'pending' ? 'shield' : 'search')}
+              <h3>${activeFilter === 'pending' ? 'No pending Hospital requests' : 'No matching Hospitals'}</h3>
+              <p>${activeFilter === 'pending' ? 'New backend access requests will automatically appear here.' : 'Try another filter or search term.'}</p>
+            </div>
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    body.innerHTML = hospitals.map(hospitalRow).join('');
+  }
+
+  function renderLoading() {
+    const body = document.getElementById('backendVerificationBody');
+    if (!body) return;
+
+    body.innerHTML = `
+      <tr>
         <td colspan="6">
-          <div class="empty-state" style="padding:45px 20px">
-            ${I('shield')}
-            <h3>No pending hospital requests</h3>
-            <p>New Hospital Access Requests will automatically appear here.</p>
+          <div class="empty-state backend-queue-loading" style="padding:48px 20px">
+            <span class="backend-loading-ring"></span>
+            <h3>Loading Hospital requests...</h3>
+            <p>Reading the secure verification queue from Flask.</p>
           </div>
         </td>
       </tr>
     `;
   }
 
+  function renderError(message) {
+    const body = document.getElementById('backendVerificationBody');
+    if (!body) return;
+
+    body.innerHTML = `
+      <tr>
+        <td colspan="6">
+          <div class="empty-state" style="padding:44px 20px">
+            ${I('alert')}
+            <h3>Could not load verification queue</h3>
+            <p>${escapeHTML(message)}</p>
+            <button type="button" class="btn btn-primary" data-refresh-backend-verification style="margin-top:14px">Try Again</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }
+
+  async function loadHospitals({ showToast = false, showLoading = false } = {}) {
+    if (loading || getRoute().path !== '/admin/verification') return;
+
+    const session = getSession();
+    if (!session || session.role !== 'admin' || !window.BloodBridgeAPI) return;
+
+    loading = true;
+    if (showLoading) renderLoading();
+
+    try {
+      const response = await window.BloodBridgeAPI.listHospitals();
+      hospitalCache = response.hospitals || [];
+      updateStats();
+      renderTable();
+
+      if (showToast) {
+        toast('Verification queue refreshed', `${verificationStats().pending} Hospital request(s) are pending.`);
+      }
+    } catch (error) {
+      renderError(error.message);
+
+      if (showToast) {
+        toast('Queue refresh failed', error.message, 'error');
+      }
+    } finally {
+      loading = false;
+    }
+  }
+
   window.verificationPage = function verificationPage() {
-    const accounts = getHospitalAccounts();
-    const stats = verificationStats(accounts);
-    updateAdminNavCount(stats.pending);
-
-    const pendingAccounts = accounts.filter(account => account.status === 'pending');
-    const rows = accounts.length
-      ? accounts.map(verificationRow).join('')
-      : emptyVerificationRow();
-
     const content = `
       ${pageHead(
         'Hospital Verification',
-        'Review facility credentials and approve secure Hospital Portal access.',
-        `<button type="button" class="btn btn-secondary" data-refresh-verification>${I('check-circle', 'icon-sm')} Refresh Queue</button>`
+        'Review real facility credentials and control Backend Hospital Portal access.',
+        `<button type="button" class="btn btn-secondary" data-refresh-backend-verification>${I('check-circle', 'icon-sm')} Refresh Queue</button>`
       )}
 
       <div class="queue-stats">
-        <div class="card queue-stat">
-          <span>PENDING APPROVAL</span>
-          <strong class="${stats.pending ? 'text-amber' : ''}">${stats.pending}</strong>
-        </div>
-        <div class="card queue-stat">
-          <span>WAITING &gt; 48H</span>
-          <strong class="${stats.delayed ? 'text-red' : ''}">${stats.delayed}</strong>
-        </div>
-        <div class="card queue-stat">
-          <span>APPROVED</span>
-          <strong class="text-green">${stats.approved}</strong>
-        </div>
-        <div class="card queue-stat">
-          <span>DECLINED</span>
-          <strong>${stats.declined}</strong>
-        </div>
+        <div class="card queue-stat"><span>PENDING APPROVAL</span><strong class="text-amber" id="backendPendingCount">—</strong></div>
+        <div class="card queue-stat"><span>WAITING &gt; 48H</span><strong class="text-red" id="backendDelayedCount">—</strong></div>
+        <div class="card queue-stat"><span>APPROVED</span><strong class="text-green" id="backendApprovedCount">—</strong></div>
+        <div class="card queue-stat"><span>REJECTED</span><strong id="backendRejectedCount">—</strong></div>
       </div>
 
       <section class="card table-card">
-        <div class="table-tools">
-          <div class="tabs" aria-label="Verification filters">
-            <button type="button" class="tab active" data-verification-filter="pending">
-              Pending (${stats.pending})
-            </button>
-            <button type="button" class="tab" data-verification-filter="approved">
-              Approved (${stats.approved})
-            </button>
-            <button type="button" class="tab" data-verification-filter="rejected">
-              Declined (${stats.declined})
-            </button>
-            <button type="button" class="tab" data-verification-filter="all">
-              All (${accounts.length})
-            </button>
+        <div class="table-tools backend-verification-tools">
+          <div class="tabs">
+            <button type="button" class="tab active" data-backend-verification-filter="pending">Pending</button>
+            <button type="button" class="tab" data-backend-verification-filter="approved">Approved</button>
+            <button type="button" class="tab" data-backend-verification-filter="rejected">Rejected</button>
+            <button type="button" class="tab" data-backend-verification-filter="all">All</button>
           </div>
 
           <div class="filter-search" style="max-width:280px">
             ${I('search')}
-            <input
-              type="search"
-              id="verificationSearch"
-              placeholder="Search hospital, email or licence..."
-              aria-label="Search hospital verification requests"
-            />
+            <input id="backendVerificationSearch" type="search" placeholder="Search Hospital, email or licence..." />
           </div>
         </div>
 
         <div class="data-table-wrap">
-          <table class="data-table" id="verificationTable">
+          <table class="data-table">
             <thead>
               <tr>
-                <th>Hospital / Request ID</th>
+                <th>Hospital / ID</th>
                 <th>Official Contact</th>
                 <th>Submitted</th>
-                <th>Licence / Location</th>
+                <th>Licence / Address</th>
                 <th>Status</th>
                 <th>Action</th>
               </tr>
             </thead>
-            <tbody id="verificationTableBody">
-              ${rows}
+            <tbody id="backendVerificationBody">
+              <tr><td colspan="6"><div class="empty-state"><p>Preparing verification queue...</p></div></td></tr>
             </tbody>
           </table>
         </div>
 
         <div class="table-footer">
-          <span>${pendingAccounts.length} request${pendingAccounts.length === 1 ? '' : 's'} currently awaiting verification</span>
-          <span>Hospital approvals are saved in this browser demo.</span>
+          <span>Data source: Flask API + SQLite</span>
+          <span class="badge badge-green badge-dot">Backend Connected</span>
         </div>
       </section>
     `;
 
+    setTimeout(() => loadHospitals({ showLoading: true }), 0);
     return shell(content, '/verification', 'admin', 'Hospital Verification');
   };
 
-  function informationItem(label, value) {
-    return `
-      <div class="info-item">
-        <span>${escapeHTML(label)}</span>
-        <strong>${escapeHTML(value || 'Not provided')}</strong>
+  function detailItem(label, value) {
+    return `<div class="info-item"><span>${escapeHTML(label)}</span><strong>${escapeHTML(value || 'Not provided')}</strong></div>`;
+  }
+
+  function openHospitalReview(hospitalId) {
+    const hospital = hospitalCache.find(item => Number(item.id) === Number(hospitalId));
+    if (!hospital) {
+      toast('Hospital not found', 'Refresh the Backend verification queue.', 'error');
+      return;
+    }
+
+    const status = statusInfo(hospital.verification_status);
+    const pending = hospital.verification_status === 'pending';
+
+    openModal(`
+      <div class="modal-head">
+        <div><h2>Hospital Verification Review</h2><p style="margin:4px 0 0;color:var(--slate-500);font-size:9px">HOSP-API-${hospital.id}</p></div>
+        <button type="button" class="modal-close" data-close-modal>${I('x')}</button>
       </div>
-    `;
-  }
-
-  function openHospitalReview(email) {
-    const account = findHospital(email);
-
-    if (!account) {
-      toast('Request not found', 'This hospital request may have been removed.', 'error');
-      if (getRoute().path === '/admin/verification') routePage();
-      return;
-    }
-
-    const status = statusDetails(account.status);
-    const isPending = account.status === 'pending';
-    const emailValue = encodedEmail(account.email);
-
-    openModal(
-      `
-        <div class="modal-head">
-          <div>
-            <h2>Hospital Verification Review</h2>
-            <p style="margin:4px 0 0;color:var(--slate-500);font-size:9px">
-              ${escapeHTML(account.id || 'Hospital access request')}
-            </p>
-          </div>
-          <button type="button" class="modal-close" data-close-modal aria-label="Close">
-            ${I('x')}
-          </button>
+      <div class="modal-body">
+        <div class="approval-entity">
+          <span class="entity-icon">${I('hospital')}</span>
+          <div style="flex:1"><h3 style="margin:0 0 5px">${escapeHTML(hospital.facility_name)}</h3><p class="muted" style="margin:0;font-size:9px">Submitted ${escapeHTML(formatDate(hospital.created_at))}</p></div>
+          <span class="badge badge-${status.badge} badge-dot">${status.label}</span>
         </div>
 
-        <div class="modal-body">
-          <div class="approval-entity">
-            <span class="entity-icon">${I('hospital')}</span>
-            <div style="flex:1">
-              <h3 style="margin:0 0 5px">${escapeHTML(account.fullName || 'Unnamed Facility')}</h3>
-              <p class="muted" style="margin:0;font-size:9px">
-                Submitted ${escapeHTML(formatDate(account.createdAt))}
-              </p>
-            </div>
-            <span class="badge badge-${status.badge} badge-dot">${status.label}</span>
-          </div>
-
-          <div class="separator" style="margin:18px 0"></div>
-
-          <div class="info-grid verification-info-grid">
-            ${informationItem('Official Email', account.email)}
-            ${informationItem('Contact Number', account.phone)}
-            ${informationItem('Licence Number', account.licenseNumber)}
-            ${informationItem('Authorized Person', account.contactPerson)}
-            ${informationItem('Facility Address', account.location)}
-            ${informationItem('Waiting Time', waitingLabel(account.createdAt))}
-          </div>
-
-          ${isPending ? `
-            <div class="summary-note" style="margin-bottom:0">
-              ${I('alert', 'icon-sm')}
-              Approval will immediately activate this Hospital account. Verify the licence and official contact before continuing.
-            </div>
-          ` : `
-            <div class="summary-note" style="margin-bottom:0;background:${account.status === 'active' ? 'var(--green-soft)' : 'var(--red-soft)'};color:${account.status === 'active' ? 'var(--green)' : 'var(--red)'}">
-              ${I(account.status === 'active' ? 'check-circle' : 'alert', 'icon-sm')}
-              This request was ${account.status === 'active' ? 'approved' : 'declined'} on ${escapeHTML(formatDate(account.verifiedAt || account.rejectedAt))}.
-            </div>
-          `}
+        <div class="separator" style="margin:18px 0"></div>
+        <div class="info-grid backend-hospital-info">
+          ${detailItem('Institutional Email', hospital.email)}
+          ${detailItem('Contact Number', hospital.phone)}
+          ${detailItem('Licence Number', hospital.license_number)}
+          ${detailItem('Authorized Person', hospital.authorized_contact)}
+          ${detailItem('Facility Address', hospital.address)}
+          ${detailItem('Waiting Time', waitingLabel(hospital.created_at))}
         </div>
-      `,
-      isPending
-        ? `
-            <button type="button" class="btn btn-danger-outline" data-decline-hospital="${emailValue}">
-              Decline Request
-            </button>
-            <button type="button" class="btn btn-primary" data-approve-hospital="${emailValue}">
-              ${I('check', 'icon-sm')} Approve Hospital
-            </button>
-          `
-        : `<button type="button" class="btn btn-secondary" data-close-modal>Close</button>`
-    );
+
+        ${pending ? `
+          <div class="summary-note" style="margin-bottom:0">${I('alert', 'icon-sm')} Approval immediately enables JWT Hospital login. Verify the licence and official contact first.</div>
+        ` : `
+          <div class="summary-note" style="margin-bottom:0;background:${hospital.verification_status === 'approved' ? 'var(--green-soft)' : 'var(--red-soft)'};color:${hospital.verification_status === 'approved' ? 'var(--green)' : 'var(--red)'}">
+            ${I(hospital.verification_status === 'approved' ? 'check-circle' : 'alert', 'icon-sm')}
+            ${hospital.verification_status === 'approved'
+              ? `Approved by ${escapeHTML(hospital.verifier_name || 'Admin')} on ${escapeHTML(formatDate(hospital.verified_at))}.`
+              : `Rejected: ${escapeHTML(hospital.rejection_reason || 'No reason available')}`}
+          </div>
+        `}
+      </div>
+    `, pending ? `
+      <button type="button" class="btn btn-danger-outline" data-open-backend-rejection="${hospital.id}">Reject Request</button>
+      <button type="button" class="btn btn-primary" data-approve-backend-hospital="${hospital.id}">${I('check', 'icon-sm')} Approve Hospital</button>
+    ` : `<button type="button" class="btn btn-secondary" data-close-modal>Close</button>`);
   }
 
-  function recordVerification(account, action) {
-    const log = readVerificationLog();
+  function openRejectDialog(hospitalId) {
+    const hospital = hospitalCache.find(item => Number(item.id) === Number(hospitalId));
+    if (!hospital) return;
 
-    log.unshift({
-      id: `VER-${Date.now()}`,
-      accountId: account.id,
-      email: account.email,
-      hospitalName: account.fullName,
-      action,
-      performedAt: new Date().toISOString()
-    });
-
-    saveVerificationLog(log.slice(0, 100));
-  }
-
-  function changeHospitalStatus(email, newStatus) {
-    const accounts = readAccounts();
-    const normalizedEmail = String(email || '').trim().toLowerCase();
-    const accountIndex = accounts.findIndex(
-      account =>
-        account.role === 'hospital' &&
-        String(account.email || '').trim().toLowerCase() === normalizedEmail
-    );
-
-    if (accountIndex === -1) {
-      closeModal();
-      toast('Request not found', 'The Hospital account could not be updated.', 'error');
-      return;
-    }
-
-    const updatedAt = new Date().toISOString();
-    const account = accounts[accountIndex];
-
-    account.status = newStatus;
-
-    if (newStatus === 'active') {
-      account.verifiedAt = updatedAt;
-      delete account.rejectedAt;
-    } else {
-      account.rejectedAt = updatedAt;
-      delete account.verifiedAt;
-    }
-
-    accounts[accountIndex] = account;
-    saveAccounts(accounts);
-    recordVerification(account, newStatus === 'active' ? 'approved' : 'declined');
     closeModal();
-
-    if (newStatus === 'active') {
-      toast(
-        'Hospital approved',
-        `${account.fullName} can now sign in to the Hospital Portal.`
-      );
-    } else {
-      toast(
-        'Hospital request declined',
-        `${account.fullName} has not been granted portal access.`,
-        'error'
-      );
-    }
-
-    if (getRoute().path === '/admin/verification') routePage();
+    openModal(`
+      <div class="modal-head"><h2>Reject Hospital Request</h2><button type="button" class="modal-close" data-close-modal>${I('x')}</button></div>
+      <form id="backendHospitalRejectForm" data-hospital-id="${hospital.id}">
+        <div class="modal-body">
+          <p class="muted" style="margin-top:0;font-size:10px;line-height:1.6">Explain why <strong>${escapeHTML(hospital.facility_name)}</strong> cannot be approved. The reason will be shown during login.</p>
+          <label class="profile-field"><span>Rejection Reason</span><textarea class="form-control" name="reason" minlength="5" rows="4" placeholder="Enter at least 5 characters..." required></textarea></label>
+        </div>
+        <div class="modal-foot"><button type="button" class="btn btn-secondary" data-close-modal>Cancel</button><button type="submit" class="btn btn-danger-outline">Confirm Rejection</button></div>
+      </form>
+    `);
   }
 
-  function applyVerificationFilters() {
-    const activeFilter = document.querySelector('[data-verification-filter].active')?.dataset.verificationFilter || 'pending';
-    const searchValue = String(document.getElementById('verificationSearch')?.value || '').trim().toLowerCase();
-    const rows = [...document.querySelectorAll('[data-verification-row]')];
-    let visibleRows = 0;
+  async function approveHospital(hospitalId, button) {
+    button.disabled = true;
+    try {
+      const response = await window.BloodBridgeAPI.approveHospital(hospitalId);
+      closeModal();
+      toast('Hospital approved', `${response.hospital.facility_name} can now use Backend Hospital Login.`);
+      await loadHospitals();
+    } catch (error) {
+      button.disabled = false;
+      toast('Approval failed', error.message, 'error');
+    }
+  }
 
-    rows.forEach(row => {
-      const statusMatches = activeFilter === 'all' || row.dataset.status === activeFilter;
-      const searchMatches = !searchValue || row.dataset.search.includes(searchValue);
-      const shouldDisplay = statusMatches && searchMatches;
+  async function rejectHospital(form) {
+    if (!form.checkValidity()) {
+      form.reportValidity();
+      return;
+    }
 
-      row.style.display = shouldDisplay ? '' : 'none';
-      if (shouldDisplay) visibleRows += 1;
-    });
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
 
-    const existingEmptyState = document.getElementById('filteredVerificationEmpty');
-    if (existingEmptyState) existingEmptyState.remove();
-
-    if (!visibleRows && rows.length) {
-      document.getElementById('verificationTableBody')?.insertAdjacentHTML(
-        'beforeend',
-        `
-          <tr id="filteredVerificationEmpty">
-            <td colspan="6">
-              <div class="empty-state" style="padding:42px 20px">
-                ${I('search')}
-                <h3>No matching requests</h3>
-                <p>Try another status filter or search term.</p>
-              </div>
-            </td>
-          </tr>
-        `
+    try {
+      const response = await window.BloodBridgeAPI.rejectHospital(
+        form.dataset.hospitalId,
+        new FormData(form).get('reason')
       );
+      closeModal();
+      toast('Hospital request rejected', `${response.hospital.facility_name} was not granted access.`, 'error');
+      await loadHospitals();
+    } catch (error) {
+      button.disabled = false;
+      toast('Rejection failed', error.message, 'error');
     }
   }
 
   document.addEventListener('click', event => {
-    const reviewButton = event.target.closest('[data-review-hospital]');
-    if (reviewButton) {
-      event.preventDefault();
-      openHospitalReview(decodedEmail(reviewButton.dataset.reviewHospital));
-      return;
-    }
-
-    const approveButton = event.target.closest('[data-approve-hospital]');
-    if (approveButton) {
-      event.preventDefault();
-      changeHospitalStatus(
-        decodedEmail(approveButton.dataset.approveHospital),
-        'active'
-      );
-      return;
-    }
-
-    const declineButton = event.target.closest('[data-decline-hospital]');
-    if (declineButton) {
-      event.preventDefault();
-      changeHospitalStatus(
-        decodedEmail(declineButton.dataset.declineHospital),
-        'rejected'
-      );
-      return;
-    }
-
-    const filterButton = event.target.closest('[data-verification-filter]');
-    if (filterButton) {
-      event.preventDefault();
-      document.querySelectorAll('[data-verification-filter]').forEach(button => {
-        button.classList.remove('active');
-      });
-      filterButton.classList.add('active');
-      applyVerificationFilters();
-      return;
-    }
-
-    const refreshButton = event.target.closest('[data-refresh-verification]');
+    const refreshButton = event.target.closest('[data-refresh-backend-verification]');
     if (refreshButton) {
       event.preventDefault();
-      routePage();
-      toast('Queue refreshed', 'Hospital verification requests are up to date.');
+      loadHospitals({ showToast: true, showLoading: true });
+      return;
+    }
+
+    const filterButton = event.target.closest('[data-backend-verification-filter]');
+    if (filterButton) {
+      event.preventDefault();
+      activeFilter = filterButton.dataset.backendVerificationFilter;
+      document.querySelectorAll('[data-backend-verification-filter]').forEach(button => button.classList.remove('active'));
+      filterButton.classList.add('active');
+      renderTable();
+      return;
+    }
+
+    const reviewButton = event.target.closest('[data-backend-hospital-review]');
+    if (reviewButton) {
+      event.preventDefault();
+      openHospitalReview(reviewButton.dataset.backendHospitalReview);
+      return;
+    }
+
+    const approveButton = event.target.closest('[data-approve-backend-hospital]');
+    if (approveButton) {
+      event.preventDefault();
+      approveHospital(approveButton.dataset.approveBackendHospital, approveButton);
+      return;
+    }
+
+    const rejectButton = event.target.closest('[data-open-backend-rejection]');
+    if (rejectButton) {
+      event.preventDefault();
+      openRejectDialog(rejectButton.dataset.openBackendRejection);
     }
   });
 
   document.addEventListener('input', event => {
-    if (event.target.id === 'verificationSearch') {
-      applyVerificationFilters();
+    if (event.target.id === 'backendVerificationSearch') {
+      searchValue = event.target.value.trim().toLowerCase();
+      renderTable();
     }
   });
 
+  document.addEventListener('submit', event => {
+    if (event.target.id !== 'backendHospitalRejectForm') return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    rejectHospital(event.target);
+  }, true);
+
   const style = document.createElement('style');
   style.textContent = `
-    .verification-info-grid .info-item:nth-last-child(-n + 2) {
-      border-bottom: 0;
+    .backend-hospital-email,
+    .backend-hospital-phone { display:block; }
+    .backend-hospital-email { color:var(--slate-800);font-size:9px; }
+    .backend-hospital-phone { margin-top:4px;color:var(--slate-500);font-size:8px; }
+    .backend-loading-ring {
+      width:28px;height:28px;display:block;margin:0 auto 12px;border:3px solid var(--slate-200);border-top-color:var(--red);border-radius:50%;animation:backendQueueSpin .8s linear infinite;
     }
-
-    @media (max-width: 760px) {
-      .table-tools {
-        align-items: stretch;
-        flex-direction: column;
-      }
-
-      .table-tools .tabs {
-        max-width: 100%;
-        overflow-x: auto;
-      }
-
-      .table-tools .filter-search {
-        max-width: none !important;
-        width: 100%;
-      }
-
-      .verification-info-grid {
-        grid-template-columns: 1fr;
-      }
-
-      .verification-info-grid .info-item:nth-child(odd),
-      .verification-info-grid .info-item:nth-child(even) {
-        padding: 13px 0;
-        border-left: 0;
-      }
+    @keyframes backendQueueSpin { to { transform:rotate(360deg); } }
+    .backend-hospital-info .info-item:nth-last-child(-n + 2) { border-bottom:0; }
+    @media (max-width:760px) {
+      .backend-verification-tools { align-items:stretch;flex-direction:column; }
+      .backend-verification-tools .tabs { overflow-x:auto; }
+      .backend-verification-tools .filter-search { width:100%;max-width:none !important; }
     }
   `;
   document.head.appendChild(style);
 
-  // Refresh the Admin verification route if this module loads while that
-  // page is already open.
-  if (getRoute().path === '/admin/verification') {
-    routePage();
-  }
+  clearInterval(pollingTimer);
+  pollingTimer = setInterval(() => {
+    if (getRoute().path === '/admin/verification' && !modalRoot.children.length && !document.hidden) {
+      loadHospitals();
+    }
+  }, 10000);
+
+  if (getRoute().path === '/admin/verification') routePage();
 })();
